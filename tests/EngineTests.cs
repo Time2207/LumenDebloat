@@ -1,0 +1,466 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using Microsoft.Win32;
+using Lumen;
+
+namespace LumenTests
+{
+    internal static class EngineTests
+    {
+        private static int _passed;
+        private static int _failed;
+
+        private static void Check(bool condition, string name)
+        {
+            if (condition)
+            {
+                _passed++;
+                Console.WriteLine("  PASS  " + name);
+            }
+            else
+            {
+                _failed++;
+                Console.WriteLine("  FAIL  " + name);
+            }
+        }
+
+        private static void Equal<T>(T expected, T actual, string name)
+        {
+            bool ok = EqualityComparer<T>.Default.Equals(expected, actual);
+            Check(ok, name + (ok ? "" : " (expected " + expected + ", got " + actual + ")"));
+        }
+
+        private static int Main()
+        {
+            Console.WriteLine("Lumen engine tests");
+            Console.WriteLine("------------------");
+            TestCatalog();
+            TestPresets();
+            TestCodec();
+            TestBackupRoundTrip();
+            TestRealRegistryApplyAndRevert();
+            TestDirectoryCleaner();
+            TestCleanupScan();
+            TestAppScript();
+            TestBytes();
+            TestServicesReadOnly();
+            TestAppDetection();
+            TestMemoryOptimizer();
+            TestSystemReport();
+
+            Console.WriteLine();
+            Console.WriteLine("Result: " + _passed + " passed, " + _failed + " failed");
+            return _failed == 0 ? 0 : 1;
+        }
+
+        private static void TestCatalog()
+        {
+            Console.WriteLine("[catalog]");
+            HashSet<string> ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> regTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            Regex idRegex = new Regex("^[a-z0-9-]+$");
+            Regex packageRegex = new Regex("^[A-Za-z0-9._-]+$");
+            bool allIdsValid = true, allHaveChanges = true, allFields = true, noDupTargets = true;
+            foreach (TweakDef t in Catalog.Tweaks)
+            {
+                if (!idRegex.IsMatch(t.Id) || !ids.Add(t.Id)) allIdsValid = false;
+                if (t.Changes.Count == 0) allHaveChanges = false;
+                if (string.IsNullOrEmpty(t.Title) || string.IsNullOrEmpty(t.Description) || string.IsNullOrEmpty(t.Section) || string.IsNullOrEmpty(t.Group)) allFields = false;
+                if (t.Group != "privacy" && t.Group != "performance") allFields = false;
+                if (t.Title.Length > 58) { allFields = false; Console.WriteLine("    title too long: " + t.Title); }
+                if (t.Description.Length > 170) { allFields = false; Console.WriteLine("    description too long: " + t.Id + " (" + t.Description.Length + ")"); }
+                foreach (ChangeDef c in t.Changes)
+                {
+                    if (c.Kind == ChangeKind.Registry)
+                    {
+                        string target = c.Hive + "\\" + c.KeyPath + "\\" + c.ValueName;
+                        if (!regTargets.Add(target)) { noDupTargets = false; Console.WriteLine("    duplicate target: " + target); }
+                        if (string.IsNullOrEmpty(c.KeyPath) || string.IsNullOrEmpty(c.ValueName)) allFields = false;
+                    }
+                    else if (c.Kind == ChangeKind.Service && string.IsNullOrEmpty(c.ServiceName)) allFields = false;
+                    else if (c.Kind == ChangeKind.ScheduledTask && (string.IsNullOrEmpty(c.TaskPath) || c.TaskPath.Contains("\""))) allFields = false;
+                    else if (c.Kind == ChangeKind.PowerPlan && string.IsNullOrEmpty(c.PowerPlanGuid)) allFields = false;
+                }
+            }
+            Check(allIdsValid, "tweak ids are unique and valid");
+            Check(allHaveChanges, "every tweak has at least one change");
+            Check(allFields, "catalog copy and change definitions are complete");
+            Check(noDupTargets, "no two tweaks write the same registry value");
+
+            HashSet<string> appSlugs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> packages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            bool appsOk = true;
+            foreach (AppDef a in Catalog.Apps)
+            {
+                if (!packageRegex.IsMatch(a.Id) || !appSlugs.Add(a.Id)) appsOk = false;
+                if (string.IsNullOrEmpty(a.Title) || string.IsNullOrEmpty(a.Description) || string.IsNullOrEmpty(a.Monogram)) appsOk = false;
+                try { AppRemovalService.ValidatePackages(a.Packages); }
+                catch { appsOk = false; }
+                foreach (string p in a.Packages) if (!packages.Add(p)) appsOk = false;
+            }
+            Check(appsOk, "app catalog ids, copy and package identifiers are valid (" + Catalog.Apps.Count + " apps)");
+            Console.WriteLine("    catalog: " + Catalog.Tweaks.Count + " tweaks, " + Catalog.Apps.Count + " apps");
+        }
+
+        private static void TestPresets()
+        {
+            Console.WriteLine("[presets]");
+            bool nested = true, cover = true, deepIsAll = true;
+            foreach (TweakDef t in Catalog.Tweaks)
+            {
+                if (t.InClean && !t.InBalanced) nested = false;
+                if (t.InBalanced && !t.InDeep) nested = false;
+                if (!t.InClean && !t.InBalanced && !t.InDeep) cover = false;
+                if (!t.InDeep) deepIsAll = false;
+            }
+            Check(nested, "Clean is a subset of Balanced, which is a subset of Deep");
+            Check(cover, "every tweak belongs to at least one preset");
+            Check(deepIsAll, "Deep Trim contains every tweak");
+
+            int build10 = 19045, build11 = 22621, build11New = 26100;
+            Equal(14, Catalog.PresetTweakIds("clean", build10).Count, "Clean has 14 tweaks");
+            Equal(14, Catalog.PresetTweakIds("clean", build11).Count, "Clean has 14 tweaks on Windows 11");
+            Equal(18, Catalog.PresetTweakIds("balanced", build10).Count, "Balanced has 18 applicable tweaks on Windows 10");
+            Equal(20, Catalog.PresetTweakIds("balanced", build11).Count, "Balanced has 20 applicable tweaks on Windows 11");
+            Equal(31, Catalog.PresetTweakIds("deep", build10).Count, "Deep has 31 applicable tweaks on Windows 10");
+            Equal(33, Catalog.PresetTweakIds("deep", build11).Count, "Deep has 33 applicable tweaks on Windows 11");
+            Equal(34, Catalog.PresetTweakIds("deep", build11New).Count, "Deep has 34 applicable tweaks on Windows 11 24H2+");
+            Check(!Catalog.FindTweak("widgets").IsApplicable(build10), "Widgets tweak is Windows 11 only");
+            Check(Catalog.FindTweak("widgets").IsApplicable(build11), "Widgets tweak applies on Windows 11");
+            Check(!Catalog.FindTweak("copilot-policy").IsApplicable(build10), "Copilot tweak is Windows 11 only");
+            Check(!Catalog.FindTweak("recall-policy").IsApplicable(build11), "Recall tweak requires Windows 11 24H2 or newer");
+            Check(Catalog.FindTweak("recall-policy").IsApplicable(build11New), "Recall tweak applies on Windows 11 24H2+");
+            Equal("Balanced", Catalog.PresetLabel("balanced"), "Preset labels");
+            Equal("Custom", Catalog.PresetLabel("whatever"), "Unknown preset is Custom");
+        }
+
+        private static void TestCodec()
+        {
+            Console.WriteLine("[registry codec]");
+            Equal(unchecked((int)0xFFFFFFFF), (int)RegistryValueCodec.Decode(RegistryValueKind.DWord, RegistryValueCodec.Encode(RegistryValueKind.DWord, (uint)0xFFFFFFFF), null), "DWord max round-trip");
+            Equal(38, (int)RegistryValueCodec.Decode(RegistryValueKind.DWord, RegistryValueCodec.Encode(RegistryValueKind.DWord, 38), null), "DWord 38 round-trip");
+            Equal(-1L, (long)RegistryValueCodec.Decode(RegistryValueKind.QWord, RegistryValueCodec.Encode(RegistryValueKind.QWord, -1L), null), "QWord -1 round-trip");
+            Equal("hello", (string)RegistryValueCodec.Decode(RegistryValueKind.String, RegistryValueCodec.Encode(RegistryValueKind.String, "hello"), null), "String round-trip");
+            string[] multi = (string[])RegistryValueCodec.Decode(RegistryValueKind.MultiString, "", new List<string>(new string[] { "a", "b" }));
+            Check(multi.Length == 2 && multi[0] == "a" && multi[1] == "b", "MultiString decode");
+            byte[] bin = (byte[])RegistryValueCodec.Decode(RegistryValueKind.Binary, RegistryValueCodec.Encode(RegistryValueKind.Binary, new byte[] { 1, 2, 250 }), null);
+            Check(bin.Length == 3 && bin[2] == 250, "Binary round-trip");
+        }
+
+        private static void TestBackupRoundTrip()
+        {
+            Console.WriteLine("[backup xml]");
+            string root = Path.Combine(Path.GetTempPath(), "LumenDebloatTests-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                BackupManager mgr = new BackupManager(root);
+                BackupSession s = new BackupSession();
+                s.Label = "Deep Trim";
+                s.Created = new DateTime(2026, 12, 23, 20, 1, 2, DateTimeKind.Local);
+                s.Registry.Add(new RegistryBackup { Hive = RegistryHive.LocalMachine, KeyPath = @"SOFTWARE\Test", ValueName = "Dw", Existed = true, Kind = RegistryValueKind.DWord, Value = 38 });
+                s.Registry.Add(new RegistryBackup { Hive = RegistryHive.CurrentUser, KeyPath = @"Software\Test\Sub", ValueName = "Missing", Existed = false, Kind = RegistryValueKind.String, Value = null });
+                s.Registry.Add(new RegistryBackup { Hive = RegistryHive.CurrentUser, KeyPath = @"Software\Test\Sub", ValueName = "Text", Existed = true, Kind = RegistryValueKind.String, Value = "a & b <c> | d" });
+                s.Registry.Add(new RegistryBackup { Hive = RegistryHive.CurrentUser, KeyPath = @"Software\Test\Sub", ValueName = "Q", Existed = true, Kind = RegistryValueKind.QWord, Value = -1L });
+                s.Registry.Add(new RegistryBackup { Hive = RegistryHive.CurrentUser, KeyPath = @"Software\Test\Sub", ValueName = "Bin", Existed = true, Kind = RegistryValueKind.Binary, Value = new byte[] { 0, 1, 2, 255 } });
+                s.Registry.Add(new RegistryBackup { Hive = RegistryHive.CurrentUser, KeyPath = @"Software\Test\Sub", ValueName = "Multi", Existed = true, Kind = RegistryValueKind.MultiString, Value = new string[] { "x", "y" } });
+                s.Services.Add(new ServiceBackup { Name = "DiagTrack", PreviousStart = 2, WasRunning = true });
+                s.Tasks.Add(new TaskBackup { Path = @"\Microsoft\Windows\Application Experience\ProgramDataUpdater" });
+                s.Power.Add(new PowerBackup { PreviousGuid = "381b4222-f694-41f0-9685-ff5bb260df2e", AppliedGuid = Catalog.HighPerformanceGuid });
+                s.Tweaks.Add(new AppliedTweakRef { Id = "sysmain", Title = "Disable SysMain" });
+                s.RemovedApps.Add(new RemovedAppRecord { AppId = "Microsoft.BingNews", Title = "Microsoft News", Packages = 2 });
+
+                mgr.Save(s);
+                Check(File.Exists(s.FilePath), "backup file written");
+                Check(Path.GetFileName(s.FilePath).StartsWith("backup-"), "backup filename uses backup- prefix");
+
+                BackupSession l = mgr.Load(s.FilePath);
+                Equal("Deep Trim", l.Label, "label round-trip");
+                Equal(s.Created.ToString("o"), l.Created.ToString("o"), "created timestamp round-trip");
+                Equal(6, l.Registry.Count, "registry entry count round-trip");
+                Check(l.Registry[0].Value is int && (int)l.Registry[0].Value == 38, "DWord value round-trip");
+                Check(!l.Registry[1].Existed, "missing value flag round-trip");
+                Equal("a & b <c> | d", (string)l.Registry[2].Value, "escaped string round-trip");
+                Check(l.Registry[3].Value is long && (long)l.Registry[3].Value == -1L, "QWord value round-trip");
+                Check(((byte[])l.Registry[4].Value).Length == 4 && ((byte[])l.Registry[4].Value)[3] == 255, "Binary value round-trip");
+                Check(((string[])l.Registry[5].Value).Length == 2 && ((string[])l.Registry[5].Value)[1] == "y", "MultiString value round-trip");
+                Equal(1, l.Services.Count, "service count round-trip");
+                Check(l.Services[0].Name == "DiagTrack" && l.Services[0].PreviousStart == 2 && l.Services[0].WasRunning, "service fields round-trip");
+                Equal(1, l.Tasks.Count, "task count round-trip");
+                Equal(1, l.Power.Count, "power count round-trip");
+                Equal(Catalog.HighPerformanceGuid, l.Power[0].AppliedGuid, "power fields round-trip");
+                Equal(1, l.Tweaks.Count, "tweak ref round-trip");
+                Equal("Microsoft News", l.RemovedApps[0].Title, "removed app round-trip");
+                Equal(2, l.RemovedApps[0].Packages, "removed app package count round-trip");
+                Check(!l.Reverted, "fresh backup is pending");
+
+                l.Reverted = true;
+                l.RevertedAt = DateTime.Now;
+                mgr.Save(l);
+                BackupSession again = mgr.Load(l.FilePath);
+                Check(again.Reverted && again.RevertedAt.HasValue, "reverted flag persists");
+
+                List<BackupSession> recent = mgr.LoadRecent(10);
+                Equal(1, recent.Count, "LoadRecent reads saved backups");
+                Equal(6, recent[0].ToInfo().RegistryCount, "BackupInfo registry count");
+
+                string bad = Path.Combine(root, "corrupt.xml");
+                File.WriteAllText(bad, "<not-a-backup/>");
+                bool threw = false;
+                try { mgr.Load(bad); } catch (InvalidDataException) { threw = true; }
+                Check(threw, "non-backup XML is rejected");
+            }
+            finally
+            {
+                try { Directory.Delete(root, true); } catch { }
+            }
+        }
+
+        private static void TestRealRegistryApplyAndRevert()
+        {
+            Console.WriteLine("[real registry apply/revert]");
+            const string sub = @"Software\LumenDebloatSelfTest";
+            string root = Path.Combine(Path.GetTempPath(), "LumenDebloatTests-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(sub, true)) { if (k != null) k.DeleteSubKeyTree("Engine", false); }
+                BackupManager mgr = new BackupManager(root);
+                // clear may not remove empty parents; creating fresh key is fine
+
+                TweakDef synthetic = new TweakDef();
+                synthetic.Id = "self-test";
+                synthetic.Title = "Self test";
+                synthetic.Changes.Add(ChangeDef.RegDword(RegistryHive.CurrentUser, sub + @"\Engine", "DwordValue", 38));
+                synthetic.Changes.Add(ChangeDef.RegString(RegistryHive.CurrentUser, sub + @"\Engine", "StringValue", "hello"));
+
+                BackupSession session = new BackupSession();
+                session.Label = "Self test";
+                TweakApplyResult ar = TweakEngine.ApplyTweak(synthetic, session);
+                Equal("ok", ar.Status, "synthetic tweak applies");
+                Equal(2, ar.Changed, "two registry changes recorded");
+                Equal(2, session.RestorableCount, "backup session has two entries");
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(sub + @"\Engine", false))
+                {
+                    Check(k != null, "registry key created");
+                    Check(k != null && (int)k.GetValue("DwordValue", -1) == 38, "DWord written");
+                    Check(k != null && (string)k.GetValue("StringValue", "") == "hello", "String written");
+                }
+
+                mgr.Save(session);
+                BackupSession loaded = mgr.Load(session.FilePath);
+                RestoreResult rr = TweakEngine.RevertBackup(loaded, mgr);
+                Check(rr.FullyReverted, "revert completes without errors");
+                Equal(2, rr.RestoredCount, "two registry entries restored");
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(sub + @"\Engine", false))
+                {
+                    Check(k == null || k.GetValue("DwordValue") == null, "new DWord removed on revert");
+                    Check(k == null || k.GetValue("StringValue") == null, "new String removed on revert");
+                }
+                Check(loaded.Reverted, "session marked reverted after successful undo");
+                Check(mgr.Load(session.FilePath).Reverted, "reverted state persisted");
+
+                // Existing values must be restored, not deleted.
+                using (RegistryKey k = Registry.CurrentUser.CreateSubKey(sub + @"\Engine"))
+                {
+                    k.SetValue("DwordValue", 7, RegistryValueKind.DWord);
+                    k.SetValue("StringValue", "old", RegistryValueKind.String);
+                }
+                BackupSession session2 = new BackupSession();
+                session2.Label = "Self test 2";
+                TweakApplyResult ar2 = TweakEngine.ApplyTweak(synthetic, session2);
+                Equal("ok", ar2.Status, "second apply works over existing values");
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(sub + @"\Engine", false))
+                {
+                    Check((int)k.GetValue("DwordValue") == 38, "existing DWord overwritten");
+                }
+                mgr.Save(session2);
+                RestoreResult rr2 = TweakEngine.RevertBackup(session2, mgr);
+                Check(rr2.FullyReverted, "second revert completes");
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(sub + @"\Engine", false))
+                {
+                    Check(k != null && (int)k.GetValue("DwordValue") == 7, "existing DWord restored");
+                    Check(k != null && (string)k.GetValue("StringValue") == "old", "existing String restored");
+                }
+            }
+            finally
+            {
+                try { Registry.CurrentUser.DeleteSubKeyTree(sub, false); } catch { }
+                try { Directory.Delete(root, true); } catch { }
+            }
+        }
+
+        private static void TestDirectoryCleaner()
+        {
+            Console.WriteLine("[cleanup engine]");
+            string root = Path.Combine(Path.GetTempPath(), "LumenCleanTest-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path.Combine(root, "a", "b"));
+            File.WriteAllBytes(Path.Combine(root, "one.bin"), new byte[1000]);
+            File.WriteAllBytes(Path.Combine(root, "a", "two.bin"), new byte[2000]);
+            File.WriteAllBytes(Path.Combine(root, "a", "b", "three.bin"), new byte[3000]);
+            long bytes; int files;
+            DirectoryCleaner.Measure(root, out bytes, out files);
+            Equal(6000L, bytes, "measure sums nested file sizes");
+            Equal(3, files, "measure counts files");
+
+            string locked = Path.Combine(root, "a", "locked.bin");
+            File.WriteAllBytes(locked, new byte[500]);
+            using (FileStream hold = new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                long freed; int deleted;
+                DirectoryCleaner.Clean(root, out freed, out deleted);
+                Equal(6000L, freed, "clean frees unlocked bytes only");
+                Equal(3, deleted, "clean deletes unlocked files only");
+                Check(File.Exists(locked), "locked file is skipped");
+                Check(!File.Exists(Path.Combine(root, "a", "b", "three.bin")), "nested file deleted");
+                Check(Directory.Exists(root), "root directory is preserved");
+            }
+            long freed2; int deleted2;
+            DirectoryCleaner.Clean(root, out freed2, out deleted2);
+            Equal(500L, freed2, "clean picks up previously locked file after release");
+            Equal(1, deleted2, "deleted count after release");
+            Check(Directory.Exists(root), "root directory still preserved");
+            Check(!Directory.Exists(Path.Combine(root, "a")), "empty nested directories removed");
+            try { Directory.Delete(root, true); } catch { }
+        }
+
+        private static void TestCleanupScan()
+        {
+            Console.WriteLine("[cleanup scan]");
+            List<CleanupItemResult> scan = CleanupService.Scan(new string[] { "user-temp", "thumb-cache", "crash-dumps", "recycle-bin" });
+            Equal(4, scan.Count, "scan returns a result per target");
+            Check(scan.All(delegate(CleanupItemResult r) { return r.Ok; }), "read-only scan succeeds for all targets");
+            Check(scan.All(delegate(CleanupItemResult r) { return r.Bytes >= 0; }), "scan sizes are non-negative");
+            Equal(5, CleanupService.Targets.Length, "five cleanup targets defined");
+            Equal(false, CleanupService.FindTarget("recycle-bin").DefaultSelected, "Recycle Bin is not selected by default");
+        }
+
+        private static void TestAppScript()
+        {
+            Console.WriteLine("[app removal script]");
+            bool threw = false;
+            try { AppRemovalService.BuildRemovalScript(new string[] { "Bad;Remove-Item C:\\" }); }
+            catch (ArgumentException) { threw = true; }
+            Check(threw, "invalid package id is rejected");
+            string script = AppRemovalService.BuildRemovalScript(new string[] { "Microsoft.BingNews", "Clipchamp.Clipchamp", "Microsoft.BingNews" });
+            Check(script.Contains("$ids = @('Microsoft.BingNews','Clipchamp.Clipchamp')"), "package list is deduplicated and embedded safely");
+            Check(script.Contains("Remove-AppxProvisionedPackage"), "script removes provisioned packages");
+            Check(script.Contains("LUMENAPP|"), "script emits machine-readable markers");
+            Equal(2, AppRemovalService.ValidatePackages(new string[] { "A.B", "a.b", "C-D_1" }).Count, "package validation dedupes case-insensitively");
+        }
+
+        private static void TestBytes()
+        {
+            Console.WriteLine("[formatting]");
+            Equal("0 B", ByteFormat.Format(0), "zero bytes");
+            Equal("512 B", ByteFormat.Format(512), "bytes");
+            Equal("1 KB", ByteFormat.Format(1024), "kilobytes");
+            Equal("1.5 MB", ByteFormat.Format(1536 * 1024), "megabytes with decimal");
+            Equal("1.21 GB", ByteFormat.Format((long)(1.21 * 1024 * 1024 * 1024)), "gigabytes with two decimals");
+            Equal("—", ByteFormat.Format(-1), "unknown size");
+        }
+
+        private static void TestServicesReadOnly()
+        {
+            Console.WriteLine("[services read-only]");
+            uint schedule = ServiceTools.ReadStartType("Schedule");
+            Check(schedule == 2 || schedule == 3 || schedule == 4, "Task Scheduler start type is readable (" + schedule + ")");
+            uint diag = ServiceTools.ReadStartType("DiagTrack");
+            Console.WriteLine("    DiagTrack start type on this PC: " + diag + (diag == 0 ? " (not installed)" : ""));
+            uint missing = ServiceTools.ReadStartType("LumenNoSuchService");
+            Equal(0u, missing, "missing service reports start type 0");
+        }
+
+        private static void TestAppDetection()
+        {
+            Console.WriteLine("[app detection integration]");
+            string error;
+            HashSet<string> installed = AppRemovalService.DetectInstalledPackages(out error);
+            Check(error == null, "app detection returns without error" + (error != null ? ": " + error : ""));
+            Check(installed.Count > 0, "installed package names detected (" + installed.Count + ")");
+            bool foundAnyCatalogApp = Catalog.Apps.Any(delegate(AppDef a) { return a.Packages.Any(delegate(string p) { return installed.Contains(p); }); });
+            Console.WriteLine("    catalog apps detected on this PC: " + (foundAnyCatalogApp ? "yes" : "no"));
+        }
+
+        private static void TestMemoryOptimizer()
+        {
+            Console.WriteLine("[memory optimizer]");
+            ulong total, avail;
+            MemoryOptimizer.ReadMemory(out total, out avail);
+            Check(total > 0UL, "total physical memory is readable (" + ByteFormat.Format((long)total) + ")");
+            Check(avail <= total, "available memory does not exceed total");
+            Check(avail > 0UL, "available memory is reported (" + ByteFormat.Format((long)avail) + ")");
+
+            MemoryOptimizeResult freed = new MemoryOptimizeResult();
+            freed.FreedBytes = 512L * 1024L * 1024L;
+            freed.TrimmedProcesses = 86;
+            freed.StandbyPurged = true;
+            Equal("Freed 512 MB  ·  86 processes trimmed", MemoryOptimizer.FormatSummary(freed), "summary reports freed memory and processes");
+            Check(MemoryOptimizer.DetailText(freed).Contains("Cached standby memory was cleared"), "detail mentions standby cache when purged");
+
+            MemoryOptimizeResult lean = new MemoryOptimizeResult();
+            lean.FreedBytes = 0;
+            lean.TrimmedProcesses = 1;
+            Equal("Already lean  ·  1 process trimmed", MemoryOptimizer.FormatSummary(lean), "lean result uses singular");
+            Check(MemoryOptimizer.DetailText(lean).Contains("run as administrator"), "detail explains skipped standby cache");
+
+            MemoryOptimizeResult failed = new MemoryOptimizeResult();
+            failed.Error = "boom";
+            Equal("Could not free memory", MemoryOptimizer.FormatSummary(failed), "error summary is safe");
+        }
+
+        private static void TestSystemReport()
+        {
+            Console.WriteLine("[system report]");
+            OsInfo os = new OsInfo();
+            os.Caption = "Windows 10 Pro";
+            os.Version = "22H2  ·  Build 19045.6456";
+            os.Build = 19045;
+            os.Architecture = "64-bit";
+            List<BackupSession> backups = new List<BackupSession>();
+            BackupSession session = new BackupSession();
+            session.Label = "Balanced";
+            session.Created = new DateTime(2026, 12, 23, 20, 15, 0);
+            backups.Add(session);
+            HashSet<string> packages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            packages.Add(Catalog.Apps[0].Packages[0]);
+            string[] tweaks = new string[] { "telemetry-policy", "game-dvr" };
+            string[] apps = new string[] { Catalog.Apps[0].Id };
+            string report = SystemReport.Build(os, "balanced", tweaks, apps, backups, packages, true);
+            Check(report.Contains("Lumen Debloat  ·  System report"), "report has a title");
+            Check(report.Contains("Windows 10 Pro  (22H2  ·  Build 19045.6456)"), "report includes the OS");
+            Check(report.Contains("Preset                : Balanced"), "report includes the preset");
+            Check(report.Contains("Tweaks selected       : 2 of "), "report counts selected tweaks");
+            Check(report.Contains("Minimize diagnostic data  [telemetry-policy]"), "report lists selected privacy tweaks");
+            Check(report.Contains("Disable background game recording  [game-dvr]"), "report lists selected performance tweaks");
+            Check(report.Contains("Apps queued for removal : 1"), "report counts queued apps");
+            Check(report.Contains(Catalog.Apps[0].Title + "  [" + Catalog.Apps[0].Id + "]"), "report lists queued apps");
+            Check(report.Contains("Catalog apps detected : 1 of " + Catalog.Apps.Count), "report lists detected catalog apps");
+            Check(report.Contains("Saved backups : 1"), "report lists backups");
+            Check(report.Contains("2026-12-23 20:15  ·  Balanced"), "report shows backup time and label");
+            Check(report.Contains("Nothing was uploaded"), "report states it stays local");
+
+            string unscanned = SystemReport.Build(os, "custom", new string[0], new string[0], null, null, false);
+            Check(unscanned.Contains("not scanned yet"), "unscanned report notes apps were not scanned");
+            Check(unscanned.Contains("No backups saved yet"), "report handles missing backups");
+            Check(unscanned.Contains("Preset                : Custom"), "unknown preset labelled Custom");
+
+            string dir = Path.Combine(Path.GetTempPath(), "lumen-report-test-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                string path = SystemReport.Save(dir, report);
+                Check(File.Exists(path), "report file is written");
+                Check(path.StartsWith(dir, StringComparison.OrdinalIgnoreCase), "report is saved inside the given folder");
+                Check(Path.GetFileName(path).StartsWith("lumen-report-"), "report file name is timestamped");
+                Equal(report, File.ReadAllText(path), "saved report matches the built text");
+                string second = SystemReport.Save(dir, "x");
+                Check(!string.Equals(path, second, StringComparison.OrdinalIgnoreCase), "saving twice never overwrites");
+            }
+            finally
+            {
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        }
+    }
+}
