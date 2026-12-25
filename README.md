@@ -9,7 +9,7 @@ Lumen Debloat is a single portable executable (`LumenDebloat.exe`). It needs no 
 
 ## Download
 
-Grab `LumenDebloat.exe` from the [latest release](https://github.com/deadloxt1337/LumenDebloat/releases/latest) and run it. To build it yourself, see [Build from source](#build-from-source).
+  Grab `LumenDebloat.exe` from the [latest release](https://github.com/Time2207/LumenDebloat/releases/latest) and run it. To build it yourself, see [Build from source](#build-from-source).
 
 ## What it does
 
