@@ -319,6 +319,34 @@ namespace Lumen
                 Lm(@"SYSTEM\CurrentControlSet\Control\Remote Assistance", "fAllowToGetHelp", 0),
                 Lm(@"SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services", "fAllowToGetHelp", 0)));
 
+            list.Add(Tweak("explorer-ads", "privacy", "Data & personalization",
+                "Hide sync provider ads in Explorer",
+                "Stop OneDrive and other sync providers from showing promotional banners inside File Explorer.",
+                TweakRisk.Recommended, true, true, true,
+                Cu(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "ShowSyncProviderNotifications", 0)));
+
+            list.Add(Tweak("autoplay", "privacy", "Data & personalization",
+                "Disable AutoPlay and AutoRun",
+                "Stop Windows from automatically launching installers, media or prompts when you plug in a drive or insert a disc.",
+                TweakRisk.Recommended, false, true, true,
+                Cu(@"Software\Microsoft\Windows\CurrentVersion\Explorer\AutoplayHandlers", "DisableAutoplay", 1),
+                Cu(@"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer", "NoDriveTypeAutoRun", 255),
+                Lm(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer", "NoDriveTypeAutoRun", 255),
+                Lm(@"SOFTWARE\Policies\Microsoft\Windows\Explorer", "NoAutoplayfornonVolume", 1)));
+
+            list.Add(Tweak("last-user", "privacy", "Data & personalization",
+                "Hide the last user name at sign-in",
+                "Stop the sign-in screen from showing the last account that used this PC. You type your user name each time.",
+                TweakRisk.Advanced, false, false, true,
+                Lm(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "DontDisplayLastUserName", 1)));
+
+            list.Add(Tweak("lockscreen-extras", "privacy", "Data & personalization",
+                "Disable lock screen camera and slideshow",
+                "Block the lock screen camera and slideshow features. Spotlight pictures and the lock screen itself keep working.",
+                TweakRisk.Optional, false, false, true,
+                Lm(@"SOFTWARE\Policies\Microsoft\Windows\Personalization", "NoLockScreenCamera", 1),
+                Lm(@"SOFTWARE\Policies\Microsoft\Windows\Personalization", "NoLockScreenSlideShow", 1)));
+
             const string MM = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile";
             const string GAMES = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games";
 
@@ -422,6 +450,18 @@ namespace Lumen
                 Cu(@"Software\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot", 1),
                 Lm(@"SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot", 1))));
 
+            list.Add(Tweak("snap-assist", "performance", "Responsiveness & interface",
+                "Turn off Snap Assist suggestions",
+                "Stop Windows from suggesting other windows to fill the screen after you snap or drag a window to an edge.",
+                TweakRisk.Optional, false, false, true,
+                Cu(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "SnapAssist", 0)));
+
+            list.Add(Tweak("taskbar-search", "performance", "Responsiveness & interface",
+                "Hide the taskbar search box",
+                "Remove the search box from the taskbar to declutter it. Open Start and type to search instead.",
+                TweakRisk.Optional, false, false, true,
+                Cu(@"Software\Microsoft\Windows\CurrentVersion\Search", "SearchboxTaskbarMode", 0)));
+
             list.Add(Tweak("power-plan", "performance", "Power & legacy services",
                 "Switch to High Performance power plan",
                 "Use the High Performance plan when available. Laptops may use more battery; unavailable plans are skipped safely.",
@@ -489,6 +529,12 @@ namespace Lumen
                 TweakRisk.Optional, false, false, true,
                 Lm(@"SYSTEM\CurrentControlSet\Control\Session Manager\Power", "HiberbootEnabled", 0)));
 
+            list.Add(Tweak("usb-suspend", "performance", "Power & legacy services",
+                "Stop USB selective suspend",
+                "Keep USB devices powered instead of letting Windows suspend them to save energy. Helps with dropouts and input lag.",
+                TweakRisk.Optional, false, false, true,
+                Lm(@"SYSTEM\CurrentControlSet\Services\USB", "DisableSelectiveSuspend", 1)));
+
             list.Add(Gaming(Tweak("game-mode", "gaming", "Game Mode & capture",
                 "Enable Game Mode",
                 "Keep Windows Game Mode on so the scheduler gives games priority and reduces background interruptions while playing.",
@@ -502,6 +548,12 @@ namespace Lumen
                 TweakRisk.Optional, false, false, true,
                 Cu(@"Software\Microsoft\Windows\CurrentVersion\GameDVR", "ShowStartupPanel", 0),
                 Cu(@"Software\Microsoft\GameBar", "ShowStartupPanel", 0))));
+
+            list.Add(Gaming(Tweak("gamedvr-history", "gaming", "Game Mode & capture",
+                "Turn off background game history",
+                "Disable the rolling game capture buffer that records recent gameplay so you can save a clip after the fact.",
+                TweakRisk.Optional, false, false, true,
+                Cu(@"Software\Microsoft\Windows\CurrentVersion\GameDVR", "HistoricalCaptureEnabled", 0))));
 
             TweakDef hags = Gaming(Tweak("hags", "gaming", "Graphics & latency",
                 "Enable GPU hardware scheduling",
@@ -600,6 +652,9 @@ namespace Lumen
             list.Add(App("Microsoft.MicrosoftPowerBIForWindows", "Power BI", "P", 1, "Legacy Power BI dashboard app."));
             list.Add(App("Microsoft.MicrosoftJournal", "Windows Journal", "J", 5, "Legacy note-taking app for pen input."));
             list.Add(App("Microsoft.Wallet", "Microsoft Pay", "W", 0, "Legacy wallet and payments app."));
+            list.Add(App("Microsoft.Windows.Photos", "Photos", "P", 0, "Built-in image viewer and gallery. PNG and JPEG files open here by default."));
+            list.Add(App("Microsoft.WindowsCamera", "Camera", "C", 3, "Webcam and video capture app for photos, videos and document scans."));
+            list.Add(App("Microsoft.MSNHealthandFitness", "Health & Fitness", "H", 4, "MSN step, workout and health tracking app on Windows 10."));
             return list;
         }
     }

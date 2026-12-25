@@ -1393,26 +1393,22 @@ namespace Lumen
             AutoScaleMode = AutoScaleMode.None;
             MinimizeBox = false;
             MaximizeBox = false;
-            Text = "What's new in 1.1";
+            Text = "What's new in 1.2";
 
-            _items.Add(NewItem("sparkle", Ui.Accent, "19 new tweaks  ·  53 in total",
-                "Adds a whole Gaming group plus new privacy and performance tweaks, each with a local backup before any change."));
-            _items.Add(NewItem("gamepad", Ui.Rose, "New Gaming page and preset",
-                "Game Mode, capture tips off, GPU scheduling, fullscreen optimizations, Xbox background services and High Performance power in one click."));
-            _items.Add(NewItem("apps", Ui.Violet, "9 new removable apps  ·  43 in total",
-                "Copilot, Quick Assist, Family, Print 3D, Network Speed Test, Bing Translator, Power BI, Journal and Wallet."));
-            _items.Add(NewItem("search", Ui.Blue, "Search and accent colors",
-                "Press Ctrl+F on tweak or app pages to filter instantly. Pick Mint, Sky, Violet, Amber, Rose or Lime in Tools."));
-            _items.Add(NewItem("restore", Ui.Amber, "Restore or delete any backup",
-                "Click any backup in history to inspect every recorded change, restore it directly, or remove old backup files."));
-            _items.Add(NewItem("arrow", Ui.Green, "Export and import profiles",
-                "Save your tweaks, app queue and cleanup choices to a portable XML file, then load them on another PC."));
-            _items.Add(NewItem("activity", Ui.Blue, "Deeper System status",
-                "Network adapters, startup entries, GPU model and restart-pending state now live on the Status page."));
-            _items.Add(NewItem("cleanup", Ui.Accent, "9 cleanup locations and 26 tools",
-                "New caches: DirectX shaders, error reports, Delivery Optimization and Update downloads. New tools include battery report, Event Viewer and Resource Monitor."));
-            _items.Add(NewItem("report", Ui.Violet, "Save your apply log",
-                "When a plan finishes you can save the full activity log to Reports for later reference."));
+            _items.Add(NewItem("activity", Ui.Accent, "PC health check on Overview",
+                "A live score out of 100 covering restart state, telemetry, Game DVR, GPU scheduling, startup load, disk space and backups, each with a one-click fix."));
+            _items.Add(NewItem("search", Ui.Blue, "Command palette with Ctrl+K",
+                "Jump to a page, run a tool, toggle a tweak or queue an app from the keyboard. The new Search pill in the title bar opens it too."));
+            _items.Add(NewItem("restore", Ui.Amber, "System Restore points list",
+                "Backup & restore now lists real Windows restore points, newest first, with a Refresh button that picks up new ones."));
+            _items.Add(NewItem("apps", Ui.Violet, "8 new tweaks  ·  61 in total",
+                "AutoPlay off, Explorer sync ads off, last-user name hidden, lock screen camera and slides off, Snap Assist off, taskbar search box hidden, USB suspend off and game capture history off."));
+            _items.Add(NewItem("trash", Ui.Violet, "3 new removable apps  ·  46 in total",
+                "Photos, Camera and Health & Fitness join the removal queue with the same backup-first removal and safe restore."));
+            _items.Add(NewItem("cleanup", Ui.Accent, "11 cleanup locations",
+                "NVIDIA and AMD shader caches plus the Windows Internet cache are now measured and cleaned; the shader caches stay off by default."));
+            _items.Add(NewItem("sparkle", Ui.Green, "Crash guard",
+                "If something unexpected happens, Lumen writes the details to the activity log and shows a message instead of closing, and your selection stays intact."));
 
             _closeRect = new RectangleF(_w - 28f - 34f, 16f, 34f, 34f);
             Font titleFont = Ui.F(FontKind.Semi, 20f);
@@ -1484,8 +1480,8 @@ namespace Lumen
             Ui.StrokeRound(g, 0.5f, 0.5f, _w - 1f, _h - 1f, 16f, Ui.BorderStrong, 1f);
 
             Ui.Pill(g, "WHAT'S NEW", Ui.F(FontKind.Semi, 9.2f), 28f, 20f, Ui.A(Ui.Accent, 20), Ui.Accent, 22f, 10f);
-            Ui.Label(g, "Lumen 1.1", Ui.F(FontKind.Semi, 20f), Ui.Text, 28f, 48f);
-            Ui.Label(g, "Everything added since 1.0 — still local-only, reversible and account-free.", Ui.F(FontKind.Regular, 11.4f), Ui.TextSoft, 28f, 75f);
+            Ui.Label(g, "Lumen 1.2", Ui.F(FontKind.Semi, 20f), Ui.Text, 28f, 48f);
+            Ui.Label(g, "Everything added since 1.1 — still local-only, reversible and account-free.", Ui.F(FontKind.Regular, 11.4f), Ui.TextSoft, 28f, 75f);
 
             bool closeHover = _hoverId == "close";
             if (closeHover) Ui.FillRound(g, _closeRect.X, _closeRect.Y, _closeRect.Width, _closeRect.Height, 9f, Color.FromArgb(229, 72, 77));
@@ -1576,6 +1572,410 @@ namespace Lumen
                 DialogResult = DialogResult.OK;
                 Close();
             }
+        }
+    }
+
+    public sealed class PaletteItem
+    {
+        public string Id = "";
+        public string Title = "";
+        public string Subtitle = "";
+        public string Group = "";
+        public string Icon = "sparkle";
+        public Color Tone;
+        public string Keywords = "";
+        public Action Run;
+    }
+
+    public sealed class CommandPaletteDialog : Form
+    {
+        private const float W = 660f;
+        private const float H = 478f;
+        private const float RowH = 50f;
+        private const int MaxRows = 7;
+        private const float ListTop = 78f;
+
+        private readonly List<PaletteItem> _all;
+        private List<PaletteItem> _shown = new List<PaletteItem>();
+        private readonly List<PaletteItem> _findItems = new List<PaletteItem>();
+        private readonly RectangleF _boxRect = new RectangleF(18f, 16f, W - 36f, 46f);
+        private readonly Timer _caretTimer;
+        private string _query = "";
+        private int _sel;
+        private int _top;
+        private bool _caretOn = true;
+
+        public PaletteItem Selected { get; private set; }
+        public string Query { get { return _query; } }
+
+        public CommandPaletteDialog(IList<PaletteItem> items)
+        {
+            _all = new List<PaletteItem>(items ?? new List<PaletteItem>());
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.CenterParent;
+            KeyPreview = true;
+            DoubleBuffered = true;
+            BackColor = Ui.Bg;
+            AutoScaleMode = AutoScaleMode.None;
+            MinimizeBox = false;
+            MaximizeBox = false;
+            Text = "Command palette";
+
+            _caretTimer = new Timer();
+            _caretTimer.Interval = 450;
+            _caretTimer.Tick += delegate { _caretOn = !_caretOn; Invalidate(); };
+
+            Rebuild();
+            ClientSize = new Size(Ui.I(W), Ui.I(H));
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ClassStyle |= 0x20000;
+                return cp;
+            }
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            Ui.SetRoundRegion(this, 16f);
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            DialogChrome.FadeIn(this, 10);
+            _caretTimer.Start();
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            try { _caretTimer.Stop(); _caretTimer.Dispose(); } catch { }
+            base.OnFormClosed(e);
+        }
+
+        // ---------- filtering ----------
+
+        private void Rebuild()
+        {
+            string q = (_query ?? "").Trim();
+            List<PaletteItem> starts = new List<PaletteItem>();
+            List<PaletteItem> contains = new List<PaletteItem>();
+            List<PaletteItem> rest = new List<PaletteItem>();
+            if (q.Length == 0)
+            {
+                rest.AddRange(_all);
+            }
+            else
+            {
+                string[] tokens = q.ToLowerInvariant().Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                foreach (PaletteItem it in _all)
+                {
+                    string hay = ((it.Title ?? "") + " " + (it.Subtitle ?? "") + " " + (it.Group ?? "") + " " + (it.Keywords ?? "") + " " + (it.Id ?? "")).ToLowerInvariant();
+                    bool ok = true;
+                    for (int i = 0; i < tokens.Length; i++)
+                    {
+                        if (hay.IndexOf(tokens[i], StringComparison.Ordinal) < 0) { ok = false; break; }
+                    }
+                    if (!ok) continue;
+                    string title = (it.Title ?? "").ToLowerInvariant();
+                    if (title.StartsWith(tokens[0], StringComparison.Ordinal)) starts.Add(it);
+                    else if (title.IndexOf(tokens[0], StringComparison.Ordinal) >= 0) contains.Add(it);
+                    else rest.Add(it);
+                }
+                AddFindItems(q, rest);
+            }
+            _shown = new List<PaletteItem>();
+            _shown.AddRange(starts);
+            _shown.AddRange(contains);
+            _shown.AddRange(rest);
+            _sel = 0;
+            _top = 0;
+            Invalidate();
+        }
+
+        private void AddFindItems(string q, List<PaletteItem> list)
+        {
+            string[] groups = new string[] { "privacy", "performance", "gaming", "apps" };
+            string[] labels = new string[] { "Privacy", "Performance", "Gaming", "Apps" };
+            string shownQ = q.Length > 44 ? q.Substring(0, 44) + "…" : q;
+            for (int i = 0; i < groups.Length; i++)
+            {
+                PaletteItem f = new PaletteItem();
+                f.Id = "find:" + groups[i];
+                f.Title = "Search " + labels[i] + " for \u201C" + shownQ + "\u201D";
+                f.Subtitle = "Open the " + labels[i] + " page with this search applied";
+                f.Group = "Find";
+                f.Icon = "search";
+                f.Tone = Ui.Blue;
+                f.Keywords = "find search filter " + labels[i] + " " + q;
+                list.Add(f);
+            }
+        }
+
+        private void AppendQuery(string text)
+        {
+            string cur = _query + (text ?? "");
+            cur = cur.Replace("\r", " ").Replace("\n", " ").Replace("\t", " ");
+            if (cur.Length > 64) cur = cur.Substring(0, 64);
+            if (cur == _query) return;
+            _query = cur;
+            _caretOn = true;
+            Rebuild();
+        }
+
+        // ---------- selection ----------
+
+        private void EnsureVisible()
+        {
+            if (_sel < _top) _top = _sel;
+            if (_sel >= _top + MaxRows) _top = _sel - MaxRows + 1;
+            if (_top < 0) _top = 0;
+            int maxTop = Math.Max(0, _shown.Count - MaxRows);
+            if (_top > maxTop) _top = maxTop;
+        }
+
+        private void SetSel(int idx)
+        {
+            if (_shown.Count == 0) return;
+            if (idx < 0) idx = 0;
+            if (idx >= _shown.Count) idx = _shown.Count - 1;
+            _sel = idx;
+            EnsureVisible();
+            Invalidate();
+        }
+
+        private void MoveSel(int delta)
+        {
+            if (_shown.Count == 0) return;
+            SetSel(_sel + delta);
+        }
+
+        private void ExecuteSelected()
+        {
+            if (_shown.Count == 0 || _sel < 0 || _sel >= _shown.Count) return;
+            Selected = _shown[_sel];
+            DialogResult = DialogResult.OK;
+            Close();
+        }
+
+        private int RowAt(PointF p)
+        {
+            if (p.X < 8f || p.X > W - 8f) return -1;
+            float y = p.Y - ListTop;
+            if (y < 0f) return -1;
+            int i = (int)(y / RowH);
+            if (i < 0 || i >= MaxRows) return -1;
+            int idx = _top + i;
+            if (idx < 0 || idx >= _shown.Count) return -1;
+            return idx;
+        }
+
+        // ---------- keyboard ----------
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            Keys k = keyData & Keys.KeyCode;
+            bool ctrl = (keyData & Keys.Control) == Keys.Control;
+            bool alt = (keyData & Keys.Alt) == Keys.Alt;
+            if (k == Keys.Escape && !ctrl && !alt) { Selected = null; DialogResult = DialogResult.Cancel; Close(); return true; }
+            if (k == Keys.Enter && !ctrl && !alt) { ExecuteSelected(); return true; }
+            if (k == Keys.Down) { MoveSel(1); return true; }
+            if (k == Keys.Up) { MoveSel(-1); return true; }
+            if (k == Keys.PageDown) { MoveSel(MaxRows); return true; }
+            if (k == Keys.PageUp) { MoveSel(-MaxRows); return true; }
+            if (k == Keys.Back)
+            {
+                if (_query.Length > 0)
+                {
+                    _query = _query.Substring(0, _query.Length - 1);
+                    _caretOn = true;
+                    Rebuild();
+                }
+                return true;
+            }
+            if (k == Keys.V && ctrl && !alt)
+            {
+                string clip = "";
+                try { if (Clipboard.ContainsText()) clip = Clipboard.GetText() ?? ""; } catch { }
+                AppendQuery(clip);
+                return true;
+            }
+            if (k == Keys.K && ctrl && !alt) { Selected = null; DialogResult = DialogResult.Cancel; Close(); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        protected override void OnKeyPress(KeyPressEventArgs e)
+        {
+            base.OnKeyPress(e);
+            char c = e.KeyChar;
+            if (c == (char)Keys.Escape || c == '\r' || c == '\n') { e.Handled = true; return; }
+            if (char.IsControl(c)) return;
+            AppendQuery(c.ToString());
+            e.Handled = true;
+        }
+
+        // ---------- mouse ----------
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            PointF p = new PointF(e.X / Ui.Scale, e.Y / Ui.Scale);
+            int row = RowAt(p);
+            if (row >= 0 && row != _sel)
+            {
+                _sel = row;
+                Cursor = Cursors.Hand;
+                Invalidate();
+            }
+            else
+            {
+                Cursor = row >= 0 ? Cursors.Hand : Cursors.Default;
+            }
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left) { DialogChrome.DragWindow(this); return; }
+            PointF p = new PointF(e.X / Ui.Scale, e.Y / Ui.Scale);
+            int row = RowAt(p);
+            if (row >= 0)
+            {
+                _sel = row;
+                ExecuteSelected();
+                return;
+            }
+            if (!_boxRect.Contains(p)) DialogChrome.DragWindow(this);
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            int maxTop = Math.Max(0, _shown.Count - MaxRows);
+            if (maxTop <= 0) return;
+            int next = _top - Math.Sign(e.Delta);
+            if (next < 0) next = 0;
+            if (next > maxTop) next = maxTop;
+            if (next == _top) return;
+            _top = next;
+            if (_sel < _top) _sel = _top;
+            if (_sel >= _top + MaxRows) _sel = _top + MaxRows - 1;
+            if (_sel >= _shown.Count) _sel = _shown.Count - 1;
+            Invalidate();
+        }
+
+        // ---------- painting ----------
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+            g.Clear(Ui.Bg);
+            g.ScaleTransform(Ui.Scale, Ui.Scale);
+
+            Ui.FillRound(g, 0f, 0f, W, H, 16f, Color.FromArgb(14, 20, 29));
+            Ui.StrokeRound(g, 0.5f, 0.5f, W - 1f, H - 1f, 16f, Ui.BorderStrong, 1f);
+
+            // search box
+            Color boxBorder = _query.Length > 0 ? Ui.A(Ui.Accent, 150) : Ui.BorderStrong;
+            Ui.FillRound(g, _boxRect.X, _boxRect.Y, _boxRect.Width, _boxRect.Height, 12f, Color.FromArgb(20, 27, 38));
+            Ui.StrokeRound(g, _boxRect.X + 0.5f, _boxRect.Y + 0.5f, _boxRect.Width - 1f, _boxRect.Height - 1f, 12f, boxBorder, 1f);
+            Icons.Draw(g, "search", new RectangleF(_boxRect.X + 14f, _boxRect.Y + 14f, 18f, 18f), Ui.TextMuted);
+            Font qf = Ui.F(FontKind.Regular, 13f);
+            float textX = _boxRect.X + 44f;
+            float textY = _boxRect.Y + _boxRect.Height / 2f;
+            float queryW = _boxRect.Width - 44f - 20f;
+            if (_query.Length == 0)
+            {
+                Ui.TextLeftMiddle(g, Ui.Ellipsize(g, "Type a command, page, tweak, app or tool…", qf, queryW), qf, Ui.TextMuted, textX, textY);
+            }
+            else
+            {
+                string shownQuery = Ui.Ellipsize(g, _query, qf, queryW);
+                Ui.TextLeftMiddle(g, shownQuery, qf, Ui.Text, textX, textY);
+                if (_caretOn)
+                {
+                    float cw = Ui.TW(g, shownQuery, qf);
+                    using (Pen cp = new Pen(Ui.Accent, 1.6f)) g.DrawLine(cp, textX + cw + 1f, textY - 9f, textX + cw + 1f, textY + 9f);
+                }
+            }
+
+            // results
+            int maxTop = Math.Max(0, _shown.Count - MaxRows);
+            if (_top > maxTop) _top = maxTop;
+            if (_top < 0) _top = 0;
+
+            if (_shown.Count == 0)
+            {
+                float cy = ListTop + 40f;
+                Ui.FillRound(g, W / 2f - 24f, cy, 48f, 48f, 13f, Color.FromArgb(22, 30, 42));
+                Icons.Draw(g, "search", new RectangleF(W / 2f - 12f, cy + 12f, 24f, 24f), Ui.TextMuted);
+                string q = Ui.Ellipsize(g, _query.Trim(), qf, W - 140f);
+                Ui.TextCenter(g, "No commands match \u201C" + q + "\u201D", Ui.F(FontKind.Semi, 12.6f), Ui.TextSoft, W / 2f, cy + 82f);
+                Ui.TextCenter(g, "Try a page name, a tweak, an app or an action like \u201Cupdate\u201D.", Ui.F(FontKind.Regular, 10.8f), Ui.TextMuted, W / 2f, cy + 106f);
+            }
+            else
+            {
+                Font tf = Ui.F(FontKind.Semi, 12.2f);
+                Font sf = Ui.F(FontKind.Regular, 10.2f);
+                Font gf = Ui.F(FontKind.Semi, 8.8f);
+                int visible = Math.Min(MaxRows, _shown.Count - _top);
+                for (int i = 0; i < visible; i++)
+                {
+                    int idx = _top + i;
+                    PaletteItem it = _shown[idx];
+                    float ry = ListTop + i * RowH;
+                    RectangleF rr = new RectangleF(12f, ry, W - 24f, RowH - 4f);
+                    bool sel = idx == _sel;
+                    if (sel)
+                    {
+                        Ui.FillRound(g, rr.X, rr.Y, rr.Width, rr.Height, 10f, Ui.Mix(Ui.Card, Ui.Accent, 0.14f));
+                        Ui.FillRound(g, rr.X + 1f, rr.Y + 9f, 3f, rr.Height - 18f, 1.5f, Ui.Accent);
+                    }
+                    Color tone = it.Tone.IsEmpty ? Ui.Accent : it.Tone;
+                    float tileX = rr.X + 13f;
+                    float tileY = rr.Y + (rr.Height - 30f) / 2f;
+                    Ui.FillRound(g, tileX, tileY, 30f, 30f, 8f, Ui.A(tone, sel ? 38 : 24));
+                    Icons.Draw(g, string.IsNullOrEmpty(it.Icon) ? "sparkle" : it.Icon, new RectangleF(tileX + 6f, tileY + 6f, 18f, 18f), tone);
+                    float tx = tileX + 30f + 12f;
+                    string group = it.Group ?? "";
+                    float pillW = 0f;
+                    if (group.Length > 0) pillW = Ui.PillWidth(g, group, gf, 7f);
+                    float titleW = rr.Right - 12f - (group.Length > 0 ? pillW + 8f : 0f) - tx;
+                    Ui.Label(g, Ui.Ellipsize(g, it.Title ?? "", tf, titleW), tf, sel ? Ui.Text : Ui.TextSoft, tx, rr.Y + 7f);
+                    Ui.Label(g, Ui.Ellipsize(g, it.Subtitle ?? "", sf, titleW), sf, Ui.TextMuted, tx, rr.Y + 24f);
+                    if (group.Length > 0)
+                    {
+                        Ui.Pill(g, group, gf, rr.Right - 12f - pillW, rr.Y + (rr.Height - 18f) / 2f, Ui.A(tone, sel ? 30 : 20), sel ? tone : Ui.TextSoft, 18f, 7f);
+                    }
+                }
+                if (maxTop > 0)
+                {
+                    float trackX = W - 8f;
+                    float trackY = ListTop + 2f;
+                    float trackH = MaxRows * RowH - 10f;
+                    Ui.FillRound(g, trackX, trackY, 3f, trackH, 1.5f, Color.FromArgb(26, 36, 50));
+                    float thumbH = Math.Max(24f, trackH * MaxRows / (float)_shown.Count);
+                    float thumbY = trackY + (trackH - thumbH) * (_top / (float)maxTop);
+                    Ui.FillRound(g, trackX, thumbY, 3f, thumbH, 1.5f, Ui.BorderStrong);
+                }
+            }
+
+            // footer
+            float footY = ListTop + MaxRows * RowH + 4f;
+            using (Pen p = new Pen(Color.FromArgb(26, 36, 50), 1f)) g.DrawLine(p, 16f, footY + 0.5f, W - 16f, footY + 0.5f);
+            Font hf = Ui.F(FontKind.Regular, 9.8f);
+            Ui.TextLeftMiddle(g, "\u2191\u2193 navigate  ·  Enter run  ·  Esc close", hf, Ui.TextMuted, 22f, footY + 20f);
+            string countText = _shown.Count == 1 ? "1 result" : _shown.Count + " results";
+            Ui.TextCenterXRightMiddle(g, countText, hf, Ui.TextMuted, W - 22f, footY + 20f);
         }
     }
 

@@ -1562,6 +1562,9 @@ namespace Lumen
         private RectangleF _updateRect;
         private bool _updateHover;
         private bool _updatePress;
+        private RectangleF _searchRect;
+        private bool _searchHover;
+        private bool _searchPress;
 
         [DllImport("user32.dll")]
         private static extern bool ReleaseCapture();
@@ -1623,6 +1626,25 @@ namespace Lumen
             Ui.FillRound(g, x, 14f, verW, 18f, 9f, Ui.A(Ui.Accent, 26));
             Ui.TextCenter(g, verText, verFont, Ui.Accent, x + verW / 2f, 22.6f);
             x += verW + 8f;
+
+            Font srFont = Ui.F(FontKind.Semi, 9.6f);
+            Font keyFont = Ui.F(FontKind.Semi, 8.6f);
+            string srText = "Search";
+            string keyText = "Ctrl K";
+            float srTextW = Ui.TW(g, srText, srFont);
+            float keyW = Ui.TW(g, keyText, keyFont) + 10f;
+            float srW = 8f + 11f + 5f + srTextW + 7f + keyW + 7f;
+            _searchRect = new RectangleF(x, 12f, srW, 22f);
+            Color srBg = _searchPress ? Ui.A(Ui.Accent, 36) : (_searchHover ? Ui.A(Ui.Accent, 24) : Color.FromArgb(18, 26, 38));
+            Color srBorder = _searchHover ? Ui.A(Ui.Accent, 130) : Color.FromArgb(32, 45, 62);
+            Ui.FillRound(g, _searchRect, 11f, srBg);
+            Ui.StrokeRound(g, _searchRect, 11f, srBorder, 1f);
+            Icons.Draw(g, "search", new RectangleF(_searchRect.X + 8f, _searchRect.Y + 5.5f, 11f, 11f), Ui.Accent);
+            Ui.TextLeftMiddle(g, srText, srFont, _searchHover ? Ui.Text : Ui.TextSoft, _searchRect.X + 8f + 11f + 5f, 23.3f);
+            float keyX = _searchRect.X + 8f + 11f + 5f + srTextW + 7f;
+            Ui.FillRound(g, keyX, 16f, keyW, 14f, 4.5f, Color.FromArgb(28, 38, 54));
+            Ui.TextCenter(g, keyText, keyFont, Ui.TextMuted, keyX + keyW / 2f, 23f);
+            x += srW + 6f;
 
             Font upFont = Ui.F(FontKind.Semi, 9.6f);
             string upText = "Check for updates";
@@ -1701,11 +1723,13 @@ namespace Lumen
             PointF p = new PointF(e.X / Ui.Scale, e.Y / Ui.Scale);
             int idx = HitButton(p);
             bool up = _updateRect.Contains(p);
-            if (idx != _hover || up != _updateHover)
+            bool sr = _searchRect.Contains(p);
+            if (idx != _hover || up != _updateHover || sr != _searchHover)
             {
                 _hover = idx;
                 _updateHover = up;
-                Cursor = (idx >= 0 || up) ? Cursors.Hand : Cursors.Default;
+                _searchHover = sr;
+                Cursor = (idx >= 0 || up || sr) ? Cursors.Hand : Cursors.Default;
                 Invalidate();
             }
         }
@@ -1713,12 +1737,14 @@ namespace Lumen
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
-            if (_hover != -1 || _updateHover || _updatePress)
+            if (_hover != -1 || _updateHover || _updatePress || _searchHover || _searchPress)
             {
                 _hover = -1;
                 _press = -1;
                 _updateHover = false;
                 _updatePress = false;
+                _searchHover = false;
+                _searchPress = false;
                 Invalidate();
             }
         }
@@ -1728,6 +1754,12 @@ namespace Lumen
             base.OnMouseDown(e);
             if (e.Button != MouseButtons.Left) return;
             PointF p = new PointF(e.X / Ui.Scale, e.Y / Ui.Scale);
+            if (_searchRect.Contains(p))
+            {
+                _searchPress = true;
+                Invalidate();
+                return;
+            }
             if (_updateRect.Contains(p))
             {
                 _updatePress = true;
@@ -1750,12 +1782,19 @@ namespace Lumen
             base.OnMouseUp(e);
             if (e.Button != MouseButtons.Left) return;
             PointF p = new PointF(e.X / Ui.Scale, e.Y / Ui.Scale);
+            bool wasSearchPress = _searchPress;
+            _searchPress = false;
             bool wasUpdatePress = _updatePress;
             _updatePress = false;
             int idx = HitButton(p);
             int press = _press;
             _press = -1;
             Invalidate();
+            if (wasSearchPress)
+            {
+                if (_searchRect.Contains(p)) _form.ShowCommandPalette();
+                return;
+            }
             if (wasUpdatePress)
             {
                 if (_updateRect.Contains(p)) _form.RunTool("check-update");
@@ -1774,7 +1813,7 @@ namespace Lumen
             base.OnMouseDoubleClick(e);
             if (e.Button != MouseButtons.Left) return;
             PointF p = new PointF(e.X / Ui.Scale, e.Y / Ui.Scale);
-            if (!_updateRect.Contains(p) && HitButton(p) < 0) ToggleMaximize();
+            if (!_updateRect.Contains(p) && !_searchRect.Contains(p) && HitButton(p) < 0) ToggleMaximize();
         }
     }
 

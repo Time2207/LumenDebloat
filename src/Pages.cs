@@ -156,6 +156,10 @@ namespace Lumen
         private readonly float[] _planShown = new float[] { -1f, -1f, -1f, -1f };
         private readonly float[] _presetShown = new float[] { 0f, 0f, 0f, 0f };
         private bool _presetReady;
+        private float _healthLabelY;
+        private RectangleF _healthRect;
+        private readonly List<HealthFinding> _healthFindings = new List<HealthFinding>();
+        private readonly List<RectangleF> _healthActions = new List<RectangleF>();
 
         public OverviewPage(MainForm host) : base(host) { }
 
@@ -274,7 +278,33 @@ namespace Lumen
             float pcW = cw - 14f - planW;
             _planRect = new RectangleF(MarginX, y, planW, CardH);
             _pcRect = new RectangleF(MarginX + planW + 14f, y, pcW, CardH);
-            ContentHeight = y + CardH + 22f;
+            y += CardH + 24f;
+
+            _healthLabelY = y;
+            y += 20f;
+            HealthReport health = Host.Health;
+            _healthFindings.Clear();
+            _healthActions.Clear();
+            float cardH = health.Findings.Count == 0 ? 90f : 20f + health.Findings.Count * 42f + 6f;
+            _healthRect = new RectangleF(MarginX, y, cw, cardH);
+            for (int i = 0; i < health.Findings.Count; i++)
+            {
+                HealthFinding f = health.Findings[i];
+                _healthFindings.Add(f);
+                if (!string.IsNullOrEmpty(f.ActionKind))
+                {
+                    RectangleF ar = new RectangleF(_healthRect.Right - 16f - 150f, y + 12f + i * 42f + 6f, 150f, 30f);
+                    _healthActions.Add(ar);
+                    string kind = f.ActionKind;
+                    Register("health:" + f.Id, ar, delegate { Host.RunHealthAction(kind); });
+                }
+                else
+                {
+                    _healthActions.Add(RectangleF.Empty);
+                }
+            }
+            y += cardH;
+            ContentHeight = y + 26f;
         }
 
         protected override void PaintHeader(Graphics g, float w)
@@ -584,11 +614,68 @@ namespace Lumen
             using (Pen line = new Pen(Color.FromArgb(21, 32, 46), 1f)) g.DrawLine(line, card.X + 20f, y + rowH, card.Right - 20f, y + rowH);
         }
 
+        private void PaintHealth(Graphics g)
+        {
+            HealthReport health = Host.Health;
+            RectangleF r = _healthRect;
+            Ui.Label(g, "PC HEALTH CHECK", Ui.F(FontKind.Semi, 9.8f), Ui.TextMuted, MarginX + 2f, _healthLabelY + 2f);
+            string meta = health.GoodCount + " passing";
+            if (health.NoticeCount > 0) meta += "  ·  " + PageDraw.Plural(health.NoticeCount, "notice", "notices");
+            if (health.WarningCount > 0) meta += "  ·  " + PageDraw.Plural(health.WarningCount, "warning", "warnings");
+            Ui.TextCenterXRight(g, meta + "  ·  checked live", Ui.F(FontKind.Regular, 10.4f), Ui.TextMuted, MarginX + ContentW, _healthLabelY + 2f);
+
+            Ui.FillRound(g, r, 15f, Ui.Card);
+            Ui.StrokeRound(g, r, 15f, Ui.Border, 1f);
+
+            Color scoreColor = health.Score >= 90 ? Ui.Green : (health.Score >= 70 ? Ui.Amber : Ui.Red);
+            float leftW = 196f;
+            float midY = r.Y + r.Height / 2f;
+            float scx = r.X + leftW / 2f;
+            Ui.FillCircle(g, scx, midY - 20f, 40f, Ui.A(scoreColor, 16));
+            Ui.TextCenter(g, health.Score.ToString(), Ui.F(FontKind.Semi, 30f), scoreColor, scx, midY - 26f);
+            Ui.TextCenter(g, "of 100", Ui.F(FontKind.Regular, 9.4f), Ui.TextMuted, scx, midY + 4f);
+            Ui.TextCenter(g, health.Summary, Ui.F(FontKind.Semi, 10.6f), scoreColor, scx, midY + 28f);
+            using (Pen line = new Pen(Color.FromArgb(24, 36, 52), 1f)) g.DrawLine(line, r.X + leftW, r.Y + 18f, r.X + leftW, r.Bottom - 18f);
+
+            float listX = r.X + leftW + 22f;
+            Font tf = Ui.F(FontKind.Semi, 11.5f);
+            Font df = Ui.F(FontKind.Regular, 10.3f);
+            Font af = Ui.F(FontKind.Semi, 10.2f);
+            for (int i = 0; i < _healthFindings.Count; i++)
+            {
+                HealthFinding f = _healthFindings[i];
+                float rowY = r.Y + 12f + i * 42f;
+                float cy = rowY + 19f;
+                Color tone = f.Severity == HealthInspector.SeverityWarning ? Ui.Red : (f.Severity == HealthInspector.SeverityNotice ? Ui.Amber : Ui.Green);
+                string icon = f.Severity == HealthInspector.SeverityWarning ? "warn" : (f.Severity == HealthInspector.SeverityNotice ? "info" : "check");
+                Ui.FillCircle(g, listX + 10f, cy, 11f, Ui.A(tone, 24));
+                Icons.Draw(g, icon, new RectangleF(listX + 3.5f, cy - 6.5f, 13f, 13f), tone);
+                RectangleF ar = i < _healthActions.Count ? _healthActions[i] : RectangleF.Empty;
+                float textMax = (ar.IsEmpty ? r.Right - 20f : ar.X - 12f) - (listX + 30f);
+                Ui.Label(g, Ui.Ellipsize(g, f.Title, tf, textMax), tf, Ui.Text, listX + 30f, rowY + 1f);
+                Ui.Label(g, Ui.Ellipsize(g, f.Detail, df, textMax), df, Ui.TextMuted, listX + 30f, rowY + 19f);
+                if (!ar.IsEmpty)
+                {
+                    string id = "health:" + f.Id;
+                    bool hover = IsHoverId(id);
+                    bool press = IsPressedId(id);
+                    if (hover || press) Ui.FillRound(g, ar, 9f, press ? Ui.A(Ui.Accent, 34) : Ui.A(Ui.Accent, 22));
+                    string label = string.IsNullOrEmpty(f.ActionLabel) ? "Open" : f.ActionLabel;
+                    Ui.TextCenterXRightMiddle(g, Ui.Ellipsize(g, label, af, ar.Width - 20f), af, Ui.Accent, ar.Right - 10f, ar.Y + ar.Height / 2f);
+                }
+                if (i < _healthFindings.Count - 1)
+                {
+                    using (Pen line = new Pen(Color.FromArgb(21, 32, 46), 1f)) g.DrawLine(line, listX + 30f, rowY + 40f, r.Right - 20f, rowY + 40f);
+                }
+            }
+        }
+
         protected override void PaintBody(Graphics g, float w)
         {
             PaintHero(g);
             PaintPresets(g);
             PaintPlan(g);
+            PaintHealth(g);
         }
     }
 
@@ -704,6 +791,13 @@ namespace Lumen
             LayoutDirty = true;
             Invalidate();
             if (_searchFocused) StartAnimation();
+        }
+
+        public void SetSearchQuery(string query)
+        {
+            _query = (query ?? "").Trim();
+            if (_query.Length > 64) _query = _query.Substring(0, 64);
+            OnQueryChanged();
         }
 
         protected override bool OnPageKeyDown(KeyEventArgs e)
@@ -1163,6 +1257,13 @@ namespace Lumen
             LayoutDirty = true;
             Invalidate();
             if (_searchFocused) StartAnimation();
+        }
+
+        public void SetSearchQuery(string query)
+        {
+            _query = (query ?? "").Trim();
+            if (_query.Length > 64) _query = _query.Substring(0, 64);
+            OnQueryChanged();
         }
 
         protected override bool OnPageKeyDown(KeyEventArgs e)
@@ -1633,6 +1734,8 @@ namespace Lumen
             if (id == "crash-dumps") return "dump";
             if (id == "thumb-cache") return "image";
             if (id == "d3d-cache") return "chip";
+            if (id == "gpu-caches") return "zap";
+            if (id == "inet-cache") return "globe";
             if (id == "wer-reports") return "report";
             if (id == "do-cache") return "globe";
             if (id == "update-cache") return "refresh";
@@ -1646,6 +1749,8 @@ namespace Lumen
             if (id == "crash-dumps") return Ui.Amber;
             if (id == "thumb-cache") return Ui.Violet;
             if (id == "d3d-cache") return Ui.Blue;
+            if (id == "gpu-caches") return Ui.Violet;
+            if (id == "inet-cache") return Ui.Blue;
             if (id == "wer-reports") return Ui.Amber;
             if (id == "do-cache") return Ui.Accent;
             if (id == "update-cache") return Ui.Blue;
@@ -1896,11 +2001,39 @@ namespace Lumen
             ToolGroup lumen = new ToolGroup();
             lumen.Title = "Lumen";
             lumen.Cards.Add(Tool("check-update", "Check for updates", "Ask GitHub for the newest Lumen release. Only contacts the network when you click.", "refresh", "Check", 1));
-            lumen.Cards.Add(Tool("whats-new", "What's new", "See everything added in Lumen 1.1.", "sparkle", "View", 2));
+            lumen.Cards.Add(Tool("whats-new", "What's new", "See everything added in Lumen 1.2.", "sparkle", "View", 2));
             lumen.Cards.Add(Tool("reset-selection", "Reset selection", "Go back to the Balanced preset and default cleanup.", "refresh", "Reset", 4));
             groups.Add(lumen);
 
             return groups;
+        }
+
+        public sealed class PaletteEntry
+        {
+            public string Id;
+            public string Title;
+            public string Desc;
+            public string Icon;
+            public int Tone;
+        }
+
+        public static List<PaletteEntry> PaletteEntries()
+        {
+            List<PaletteEntry> list = new List<PaletteEntry>();
+            foreach (ToolGroup g in BuildToolGroups())
+            {
+                foreach (ToolCard c in g.Cards)
+                {
+                    PaletteEntry e = new PaletteEntry();
+                    e.Id = c.Id;
+                    e.Title = c.Title;
+                    e.Desc = c.Desc;
+                    e.Icon = c.Icon;
+                    e.Tone = c.Tone;
+                    list.Add(e);
+                }
+            }
+            return list;
         }
 
         private static void DrawToolTile(Graphics g, RectangleF tile, string icon, int tone)
@@ -2087,17 +2220,63 @@ namespace Lumen
         private float _activityY;
         private float _activityH;
         private List<ActivityLog.Entry> _activity = new List<ActivityLog.Entry>();
+        private List<RestorePointInfo> _points = new List<RestorePointInfo>();
+        private bool _pointsLoaded;
+        private bool _pointsLoading;
+        private string _pointsError;
+        private int _pointsVersion = -1;
+        private float _pointsLabelY;
+        private float _pointsY;
+        private float _pointsH;
+        private RectangleF _pointsRefreshRect;
 
         public RestorePage(MainForm host) : base(host) { }
 
         protected override string PageTitle { get { return "Backup & restore"; } }
         protected override string PageSubtitle { get { return "Every plan saves a local backup first. Undo system changes whenever you want."; } }
         protected override bool ShowApply { get { return false; } }
-        protected override bool WantsAmbient { get { return _pending != null; } }
+        protected override bool WantsAmbient { get { return _pending != null || _pointsLoading; } }
 
         public override void RefreshData()
         {
             base.RefreshData();
+            int v = Host.RestorePointVersion;
+            if (!_pointsLoading && (!_pointsLoaded || _pointsVersion != v))
+            {
+                _pointsVersion = v;
+                LoadPoints();
+            }
+        }
+
+        private async void LoadPoints()
+        {
+            _pointsLoading = true;
+            _pointsError = null;
+            LayoutDirty = true;
+            Invalidate();
+            List<RestorePointInfo> found = null;
+            string err = null;
+            try
+            {
+                found = await Task.Run(delegate
+                {
+                    string e = null;
+                    List<RestorePointInfo> r = SystemRestore.ListPoints(out e);
+                    err = e;
+                    return r;
+                });
+            }
+            catch (Exception ex)
+            {
+                err = ex.Message;
+            }
+            if (IsDisposed) return;
+            _pointsLoading = false;
+            _pointsLoaded = true;
+            _points = found ?? new List<RestorePointInfo>();
+            _pointsError = err;
+            LayoutDirty = true;
+            Invalidate();
         }
 
         protected override void BuildLayout(Graphics g, float w)
@@ -2121,6 +2300,18 @@ namespace Lumen
             Register("restore:open", _openRect, delegate { Host.OpenBackupsFolder(); });
 
             y = _cardRect.Bottom + 26f;
+            _pointsLabelY = y;
+            y += 20f;
+            _pointsRefreshRect = new RectangleF(MarginX + ContentW - 76f, _pointsLabelY - 2f, 76f, 22f);
+            Register("points:refresh", _pointsRefreshRect, delegate { Host.RefreshRestorePoints(); });
+            _pointsY = y;
+            int ptsShown = _pointsLoading ? 0 : Math.Min(_points.Count, 4);
+            if (_pointsLoading) _pointsH = 54f;
+            else if (_pointsError != null) _pointsH = 64f;
+            else if (_points.Count == 0) _pointsH = 54f;
+            else _pointsH = 10f + ptsShown * 40f + 4f;
+            y += _pointsH + 24f;
+
             _historyLabelY = y;
             y += 20f;
             int shown = Math.Min(Host.Backups.Count, 6);
@@ -2244,6 +2435,69 @@ namespace Lumen
                 IsHoverId("restore:point"), IsPressedId("restore:point"), HasBodyRegion("restore:point"));
             Ui.DrawButton(g, _openRect, "Open backups folder", Ui.F(FontKind.Semi, 11.2f), ButtonStyle.Ghost,
                 IsHoverId("restore:open"), IsPressedId("restore:open"), HasBodyRegion("restore:open"));
+
+            // System Restore points
+            Ui.Label(g, "SYSTEM RESTORE POINTS", Ui.F(FontKind.Semi, 9.8f), Ui.TextMuted, MarginX + 2f, _pointsLabelY + 2f);
+            bool refHover = IsHoverId("points:refresh");
+            bool refPress = IsPressedId("points:refresh");
+            if (refHover) Ui.FillRound(g, _pointsRefreshRect.X, _pointsRefreshRect.Y, _pointsRefreshRect.Width, _pointsRefreshRect.Height, 7f, Ui.CardHover);
+            Icons.Draw(g, "refresh", new RectangleF(_pointsRefreshRect.X + 8f, _pointsRefreshRect.Y + 5.5f, 11f, 11f), refHover ? Ui.Text : Ui.Accent);
+            Ui.TextLeftMiddle(g, "Refresh", Ui.F(FontKind.Semi, 10f), refHover ? Ui.Text : Ui.Accent, _pointsRefreshRect.X + 24f, _pointsRefreshRect.Y + 11f);
+            string ptsMeta;
+            if (_pointsLoading) ptsMeta = "Checking System Protection…";
+            else if (_pointsError != null) ptsMeta = "Not available";
+            else if (_points.Count == 0) ptsMeta = "None found";
+            else ptsMeta = PageDraw.Plural(_points.Count, "point", "points") + "  ·  newest first";
+            Ui.TextCenterXRightMiddle(g, ptsMeta, Ui.F(FontKind.Regular, 10.2f), Ui.TextMuted, _pointsRefreshRect.X - 10f, _pointsLabelY + 9f);
+            RectangleF pcard = new RectangleF(MarginX, _pointsY, ContentW, _pointsH);
+            Ui.FillRound(g, pcard, 13f, Ui.Card);
+            Ui.StrokeRound(g, pcard, 13f, Ui.Border, 1f);
+            if (_pointsLoading)
+            {
+                Ui.Spinner(g, pcard.X + 30f, pcard.Y + pcard.Height / 2f, 7f, AmbientTime * 200f, Ui.Accent, 2f);
+                Ui.TextLeftMiddle(g, "Reading restore points from Windows System Protection…", Ui.F(FontKind.Regular, 11.4f), Ui.TextMuted, pcard.X + 48f, pcard.Y + pcard.Height / 2f);
+            }
+            else if (_pointsError != null)
+            {
+                Ui.TextLeftMiddle(g, Ui.Ellipsize(g, "Could not list restore points: " + _pointsError, Ui.F(FontKind.Regular, 11.4f), pcard.Width - 40f),
+                    Ui.F(FontKind.Regular, 11.4f), Ui.Amber, pcard.X + 20f, pcard.Y + 22f);
+                Ui.TextLeftMiddle(g, "System Protection may be off, or Lumen needs to run as administrator to read them.",
+                    Ui.F(FontKind.Regular, 10.4f), Ui.TextMuted, pcard.X + 20f, pcard.Y + 42f);
+            }
+            else if (_points.Count == 0)
+            {
+                Ui.TextLeftMiddle(g, "No restore points found. Turn on System Protection in Windows if you want them.", Ui.F(FontKind.Regular, 11.4f), Ui.TextMuted, pcard.X + 20f, pcard.Y + pcard.Height / 2f);
+            }
+            else
+            {
+                int ptsShown = Math.Min(_points.Count, 4);
+                Font pt = Ui.F(FontKind.Semi, 11.4f);
+                Font ps = Ui.F(FontKind.Regular, 10.2f);
+                Font pp = Ui.F(FontKind.Semi, 9.3f);
+                for (int i = 0; i < ptsShown; i++)
+                {
+                    RestorePointInfo p = _points[i];
+                    float rowY = pcard.Y + 6f + i * 40f;
+                    float cy = rowY + 20f;
+                    bool lumenPoint = p.Description.IndexOf("Lumen", StringComparison.OrdinalIgnoreCase) >= 0;
+                    Color tone = lumenPoint ? Ui.Accent : Ui.Blue;
+                    Ui.FillCircle(g, pcard.X + 28f, cy, 12f, Ui.A(tone, 22));
+                    Icons.Draw(g, "restore", new RectangleF(pcard.X + 21f, cy - 7f, 14f, 14f), tone);
+                    string pillText = lumenPoint ? "Lumen" : "Windows";
+                    float pw = Ui.PillWidth(g, pillText, pp, 9f);
+                    float pillX = pcard.Right - 16f - pw;
+                    float textMax = pillX - 14f - (pcard.X + 50f);
+                    string sub = p.HasTime ? p.Created.ToString("MMM d, yyyy · HH:mm") : "Time unknown";
+                    sub += "  ·  Point #" + p.SequenceNumber;
+                    Ui.Label(g, Ui.Ellipsize(g, p.Description, pt, textMax), pt, Ui.Text, pcard.X + 50f, rowY + 4f);
+                    Ui.Label(g, Ui.Ellipsize(g, sub, ps, textMax), ps, Ui.TextMuted, pcard.X + 50f, rowY + 21f);
+                    Ui.Pill(g, pillText, pp, pillX, rowY + 10f, Ui.A(tone, 18), tone, 22f, 9f);
+                    if (i < ptsShown - 1)
+                    {
+                        using (Pen line = new Pen(Color.FromArgb(22, 33, 47), 1f)) g.DrawLine(line, pcard.X + 50f, rowY + 40f, pcard.Right - 16f, rowY + 40f);
+                    }
+                }
+            }
 
             // History
             Ui.Label(g, "BACKUP HISTORY", Ui.F(FontKind.Semi, 9.8f), Ui.TextMuted, MarginX + 2f, _historyLabelY + 2f);

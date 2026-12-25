@@ -21,7 +21,7 @@ namespace Lumen
     public static class AppPaths
     {
         public const string ProductName = "Lumen Debloat";
-        public const string Version = "1.1.0";
+        public const string Version = "1.2.0";
 
         public static string DataDir
         {
@@ -1608,8 +1608,90 @@ namespace Lumen
         }
     }
 
+    public sealed class RestorePointInfo
+    {
+        public int SequenceNumber;
+        public DateTime Created;
+        public bool HasTime;
+        public string Description = "";
+    }
+
     public static class SystemRestore
     {
+        public static List<RestorePointInfo> ListPoints(out string error)
+        {
+            error = null;
+            string script = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n" +
+                "try {\n" +
+                "  $pts = @(Get-ComputerRestorePoint -ErrorAction Stop)\n" +
+                "  foreach ($p in $pts) {\n" +
+                "    $t = ''\n" +
+                "    try { $t = $p.ConvertToDateTime($p.CreationTime).ToString('yyyy-MM-dd HH:mm:ss') } catch { $t = '' }\n" +
+                "    $d = [string]$p.Description\n" +
+                "    $d = $d -replace '[\\r\\n|]', ' '\n" +
+                "    Write-Output ('LUMENRPL|' + $p.SequenceNumber + '|' + $t + '|' + $d)\n" +
+                "  }\n" +
+                "  Write-Output 'LUMENRPL|END'\n" +
+                "} catch {\n" +
+                "  $m = [string]$_.Exception.Message\n" +
+                "  $m = $m -replace '[\\r\\n|]', ' '\n" +
+                "  Write-Output ('LUMENRPL|ERR|' + $m)\n" +
+                "}\n";
+            string output;
+            NativeTools.RunPowerShell(script, 30000, out output);
+            return ParsePoints(output, out error);
+        }
+
+        public static List<RestorePointInfo> ParsePoints(string output, out string error)
+        {
+            error = null;
+            List<RestorePointInfo> list = new List<RestorePointInfo>();
+            bool sawEnd = false;
+            string failure = null;
+            foreach (string raw in (output ?? "").Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string line = raw.Trim();
+                if (!line.StartsWith("LUMENRPL|", StringComparison.Ordinal)) continue;
+                string[] parts = line.Split(new char[] { '|' }, 4);
+                if (parts.Length < 2) continue;
+                string kind = parts[1].Trim();
+                if (kind == "END") { sawEnd = true; continue; }
+                if (kind == "ERR")
+                {
+                    failure = parts.Length >= 3 ? parts[2].Trim() : "System Restore did not respond.";
+                    continue;
+                }
+                int seq;
+                if (!int.TryParse(kind, NumberStyles.Integer, CultureInfo.InvariantCulture, out seq)) continue;
+                RestorePointInfo p = new RestorePointInfo();
+                p.SequenceNumber = seq;
+                DateTime when;
+                if (parts.Length >= 3 && DateTime.TryParseExact(parts[2].Trim(), "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out when))
+                {
+                    p.Created = when;
+                    p.HasTime = true;
+                }
+                p.Description = parts.Length >= 4 ? parts[3].Trim() : "";
+                if (p.Description.Length == 0) p.Description = "Restore point";
+                list.Add(p);
+            }
+            if (failure != null)
+            {
+                error = failure.Length > 180 ? failure.Substring(0, 177) + "..." : failure;
+                list.Clear();
+                return list;
+            }
+            if (!sawEnd && list.Count == 0)
+            {
+                string trimmed = (output ?? "").Trim();
+                error = trimmed.Length == 0 ? "System Restore did not respond." : FirstLine(trimmed);
+                if (error.Length > 180) error = error.Substring(0, 177) + "...";
+                return list;
+            }
+            list.Sort(delegate(RestorePointInfo a, RestorePointInfo b) { return b.SequenceNumber.CompareTo(a.SequenceNumber); });
+            return list;
+        }
+
         public static bool TryCreatePoint(out string message)
         {
             message = "";
@@ -1961,6 +2043,8 @@ namespace Lumen
             new CleanupTarget { Id = "crash-dumps", Title = "Crash dumps and memory dumps", Description = "Diagnostic crash files from your account and C:\\Windows\\Minidump.", DefaultSelected = true },
             new CleanupTarget { Id = "thumb-cache", Title = "Thumbnail and icon cache", Description = "Rebuildable Explorer image caches. Locked cache files are skipped.", DefaultSelected = true },
             new CleanupTarget { Id = "d3d-cache", Title = "DirectX shader cache", Description = "Compiled shader cache that graphics drivers and games rebuild automatically.", DefaultSelected = true },
+            new CleanupTarget { Id = "gpu-caches", Title = "NVIDIA and AMD shader caches", Description = "Vendor shader caches. Games rebuild them on next launch, so the first run may stutter briefly.", DefaultSelected = false },
+            new CleanupTarget { Id = "inet-cache", Title = "Internet cache", Description = "Temporary web content cached by Windows, the old Edge engine and WebView-based apps.", DefaultSelected = true },
             new CleanupTarget { Id = "wer-reports", Title = "Windows Error Reporting archive", Description = "Archived application crash reports and queued error reports.", DefaultSelected = true },
             new CleanupTarget { Id = "do-cache", Title = "Delivery Optimization cache", Description = "Downloaded Windows Update pieces cached for peer-to-peer delivery. Windows refills it as needed.", DefaultSelected = true },
             new CleanupTarget { Id = "update-cache", Title = "Windows Update download cache", Description = "Downloaded Windows Update packages. Skip this while updates are installing or pending a restart.", DefaultSelected = false },
@@ -2006,7 +2090,7 @@ namespace Lumen
                     {
                         ScanCacheFiles(out bytes, out files);
                     }
-                    else if (id == "d3d-cache" || id == "wer-reports" || id == "do-cache" || id == "update-cache")
+                    else if (id == "d3d-cache" || id == "gpu-caches" || id == "inet-cache" || id == "wer-reports" || id == "do-cache" || id == "update-cache")
                     {
                         foreach (string dir in GetExtraDirs(id))
                         {
@@ -2073,7 +2157,7 @@ namespace Lumen
                             DirectoryCleaner.TryDeleteFile(file, ref bytes, ref files);
                         }
                     }
-                    else if (id == "d3d-cache" || id == "wer-reports" || id == "do-cache" || id == "update-cache")
+                    else if (id == "d3d-cache" || id == "gpu-caches" || id == "inet-cache" || id == "wer-reports" || id == "do-cache" || id == "update-cache")
                     {
                         foreach (string dir in GetExtraDirs(id))
                         {
@@ -2121,6 +2205,20 @@ namespace Lumen
             if (id == "d3d-cache")
             {
                 return new string[] { Path.Combine(local, "D3DSCache") };
+            }
+            if (id == "gpu-caches")
+            {
+                return new string[]
+                {
+                    Path.Combine(local, @"NVIDIA\DXCache"),
+                    Path.Combine(local, @"NVIDIA\GLCache"),
+                    Path.Combine(local, @"AMD\DxCache"),
+                    Path.Combine(local, @"AMD\GLCache")
+                };
+            }
+            if (id == "inet-cache")
+            {
+                return new string[] { Path.Combine(local, @"Microsoft\Windows\INetCache") };
             }
             if (id == "wer-reports")
             {
@@ -2708,6 +2806,187 @@ namespace Lumen
             catch
             {
                 return false;
+            }
+        }
+    }
+
+    public sealed class HealthFinding
+    {
+        public string Id = "";
+        public string Title = "";
+        public string Detail = "";
+        public int Severity;
+        public string ActionLabel = "";
+        public string ActionKind = "";
+    }
+
+    public sealed class HealthReport
+    {
+        public List<HealthFinding> Findings = new List<HealthFinding>();
+        public int Score = 100;
+        public int GoodCount;
+        public int NoticeCount;
+        public int WarningCount;
+        public string Summary = "Looking good";
+    }
+
+    public static class HealthInspector
+    {
+        public const int SeverityGood = 0;
+        public const int SeverityNotice = 1;
+        public const int SeverityWarning = 2;
+
+        public static int ScoreFor(int notices, int warnings)
+        {
+            int score = 100 - notices * 7 - warnings * 14;
+            if (score < 0) score = 0;
+            if (score > 100) score = 100;
+            return score;
+        }
+
+        public static string GradeFor(int score)
+        {
+            if (score >= 90) return "Looking good";
+            if (score >= 70) return "A few things to tighten";
+            return "Needs attention";
+        }
+
+        public static HealthReport Inspect(OsInfo os, int backupCount, bool hasPendingBackup)
+        {
+            HealthReport report = new HealthReport();
+            int build = os != null ? os.Build : 0;
+
+            bool reboot = false;
+            try { reboot = SystemState.PendingReboot(); } catch { }
+            if (reboot) Add(report, "reboot", SeverityWarning, "Restart pending", "Windows is waiting for a restart to finish updates or changes.", "", "");
+            else Add(report, "reboot", SeverityGood, "No restart pending", "Windows is not waiting on a restart.", "", "");
+
+            uint? telemetry = ReadInt(RegistryHive.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\DataCollection", "AllowTelemetry");
+            if (!telemetry.HasValue) telemetry = ReadInt(RegistryHive.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\DataCollection", "AllowTelemetry");
+            bool diagMin = telemetry.HasValue && telemetry.Value == 0;
+            bool diagTrack = false;
+            try { diagTrack = ServiceTools.IsRunning("DiagTrack"); } catch { }
+            if (!diagMin)
+                Add(report, "telemetry", SeverityNotice, "Diagnostic data is not minimized", "Windows is still allowed to send optional diagnostic data.", "Open Privacy", "page:privacy");
+            else if (diagTrack)
+                Add(report, "telemetry", SeverityNotice, "Telemetry service still running", "Diagnostic data is minimized, but the DiagTrack service is still active.", "Open Privacy", "page:privacy");
+            else
+                Add(report, "telemetry", SeverityGood, "Diagnostic data minimized", "Telemetry is trimmed and the DiagTrack service is stopped.", "", "");
+
+            bool dvrOn = true;
+            uint? dvr = ReadInt(RegistryHive.CurrentUser, @"System\GameConfigStore", "GameDVR_Enabled");
+            if (dvr.HasValue && dvr.Value == 0) dvrOn = false;
+            uint? dvrPolicy = ReadInt(RegistryHive.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\GameDVR", "AllowGameDVR");
+            if (dvrPolicy.HasValue && dvrPolicy.Value == 0) dvrOn = false;
+            if (dvrOn) Add(report, "gamedvr", SeverityNotice, "Background game recording is on", "Game DVR records gameplay in the background by default.", "Open Performance", "page:performance");
+            else Add(report, "gamedvr", SeverityGood, "Game DVR is off", "Games are not recorded in the background.", "", "");
+
+            if (build >= 19041)
+            {
+                uint? hw = ReadInt(RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode");
+                if (hw.HasValue && hw.Value == 2)
+                    Add(report, "hags", SeverityGood, "Hardware GPU scheduling is on", "Supported GPUs schedule work directly for lower latency.", "", "");
+                else
+                    Add(report, "hags", SeverityNotice, "Hardware GPU scheduling is off", "Turn it on in Gaming for lower latency on supported GPUs.", "Open Gaming", "page:gaming");
+            }
+
+            if (build >= 26100)
+            {
+                uint? recall = ReadInt(RegistryHive.LocalMachine, @"SOFTWARE\Policies\Microsoft\Windows\WindowsAI", "DisableAIDataAnalysis");
+                if (recall.HasValue && recall.Value == 1)
+                    Add(report, "recall", SeverityGood, "Recall analysis is blocked", "AI screen history analysis is turned off by policy.", "", "");
+                else
+                    Add(report, "recall", SeverityNotice, "Recall analysis is not blocked", "Windows Recall can analyze your screen history on this build.", "Open Privacy", "page:privacy");
+            }
+
+            int startup = 0;
+            try
+            {
+                List<StartupEntry> entries = StartupInspector.Read();
+                if (entries != null) startup = entries.Count;
+            }
+            catch { }
+            if (startup >= 8)
+                Add(report, "startup", SeverityWarning, startup + " apps start with Windows", "A long startup list slows sign-in and keeps background load high.", "Manage startup apps", "tool:startup-apps");
+            else if (startup >= 4)
+                Add(report, "startup", SeverityNotice, startup + " apps start with Windows", "Review what launches at sign-in and turn off what you do not need.", "Manage startup apps", "tool:startup-apps");
+            else
+                Add(report, "startup", SeverityGood, "Startup is light", startup == 0 ? "Nothing extra launches at sign-in." : startup + (startup == 1 ? " app starts" : " apps start") + " with Windows.", "", "");
+
+            try
+            {
+                string root = Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows));
+                if (string.IsNullOrEmpty(root)) root = "C:\\";
+                DriveInfo drive = new DriveInfo(root);
+                if (drive.IsReady && drive.TotalSize > 0)
+                {
+                    long free = drive.AvailableFreeSpace;
+                    long total = drive.TotalSize;
+                    double pct = (double)free / total;
+                    string size = ByteFormat.Format(free) + " free of " + ByteFormat.Format(total);
+                    string driveName = root.TrimEnd('\\');
+                    if (pct < 0.07 || free < 6L * 1024L * 1024L * 1024L)
+                        Add(report, "disk", SeverityWarning, "Low disk space on " + driveName, size + ". Free some space before updates fail.", "Open Cleanup", "page:cleanup");
+                    else if (pct < 0.12)
+                        Add(report, "disk", SeverityNotice, "Disk space on " + driveName + " is getting tight", size + ". A quick cleanup can reclaim temporary files.", "Open Cleanup", "page:cleanup");
+                    else
+                        Add(report, "disk", SeverityGood, "Plenty of disk space", size + " on " + driveName + ".", "", "");
+                }
+            }
+            catch { }
+
+            if (hasPendingBackup)
+                Add(report, "backup", SeverityGood, "Undo is ready", "Your latest backup can be restored from Backup & restore.", "", "");
+            else if (backupCount > 0)
+                Add(report, "backup", SeverityGood, backupCount == 1 ? "1 backup saved" : backupCount + " backups saved", "Every apply is written to the local backup folder first.", "", "");
+            else
+                Add(report, "backup", SeverityGood, "No backup saved yet", "Lumen writes one automatically before the first apply.", "", "");
+
+            foreach (HealthFinding f in report.Findings)
+            {
+                if (f.Severity == SeverityWarning) report.WarningCount++;
+                else if (f.Severity == SeverityNotice) report.NoticeCount++;
+                else report.GoodCount++;
+            }
+            report.Score = ScoreFor(report.NoticeCount, report.WarningCount);
+            report.Summary = GradeFor(report.Score);
+            return report;
+        }
+
+        private static void Add(HealthReport report, string id, int severity, string title, string detail, string actionLabel, string actionKind)
+        {
+            HealthFinding f = new HealthFinding();
+            f.Id = id;
+            f.Severity = severity;
+            f.Title = title;
+            f.Detail = detail;
+            f.ActionLabel = actionLabel ?? "";
+            f.ActionKind = actionKind ?? "";
+            report.Findings.Add(f);
+        }
+
+        private static uint? ReadInt(RegistryHive hive, string path, string name)
+        {
+            try
+            {
+                using (RegistryKey baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64))
+                using (RegistryKey key = baseKey.OpenSubKey(path, false))
+                {
+                    if (key == null) return null;
+                    object raw = key.GetValue(name, null);
+                    if (raw == null) return null;
+                    if (raw is int) return unchecked((uint)(int)raw);
+                    if (raw is long) return unchecked((uint)(long)raw);
+                    if (raw is uint) return (uint)raw;
+                    string s = raw as string;
+                    uint parsed;
+                    if (s != null && uint.TryParse(s.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed)) return parsed;
+                    return null;
+                }
+            }
+            catch
+            {
+                return null;
             }
         }
     }

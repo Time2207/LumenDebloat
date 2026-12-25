@@ -53,6 +53,8 @@ namespace LumenTests
             TestMemoryOptimizer();
             TestSystemReport();
             TestUpdateChecker();
+            TestRestorePoints();
+            TestHealthInspector();
 
             Console.WriteLine();
             Console.WriteLine("Result: " + _passed + " passed, " + _failed + " failed");
@@ -124,15 +126,19 @@ namespace LumenTests
             Check(deepIsAll, "Deep Trim contains every tweak");
 
             int build10 = 19045, build11 = 22621, build11New = 26100;
-            Equal(16, Catalog.PresetTweakIds("clean", build10).Count, "Clean has 16 tweaks");
-            Equal(16, Catalog.PresetTweakIds("clean", build11).Count, "Clean has 16 tweaks on Windows 11");
-            Equal(22, Catalog.PresetTweakIds("balanced", build10).Count, "Balanced has 22 applicable tweaks on Windows 10");
-            Equal(24, Catalog.PresetTweakIds("balanced", build11).Count, "Balanced has 24 applicable tweaks on Windows 11");
-            Equal(50, Catalog.PresetTweakIds("deep", build10).Count, "Deep has 50 applicable tweaks on Windows 10");
-            Equal(52, Catalog.PresetTweakIds("deep", build11).Count, "Deep has 52 applicable tweaks on Windows 11");
-            Equal(53, Catalog.PresetTweakIds("deep", build11New).Count, "Deep has 53 applicable tweaks on Windows 11 24H2+");
-            Equal(11, Catalog.PresetTweakIds("gaming", build10).Count, "Gaming has 11 applicable tweaks on Windows 10");
-            Equal(11, Catalog.PresetTweakIds("gaming", build11).Count, "Gaming has 11 applicable tweaks on Windows 11");
+            Equal(17, Catalog.PresetTweakIds("clean", build10).Count, "Clean has 17 tweaks");
+            Equal(17, Catalog.PresetTweakIds("clean", build11).Count, "Clean has 17 tweaks on Windows 11");
+            Equal(24, Catalog.PresetTweakIds("balanced", build10).Count, "Balanced has 24 applicable tweaks on Windows 10");
+            Equal(26, Catalog.PresetTweakIds("balanced", build11).Count, "Balanced has 26 applicable tweaks on Windows 11");
+            Equal(58, Catalog.PresetTweakIds("deep", build10).Count, "Deep has 58 applicable tweaks on Windows 10");
+            Equal(60, Catalog.PresetTweakIds("deep", build11).Count, "Deep has 60 applicable tweaks on Windows 11");
+            Equal(61, Catalog.PresetTweakIds("deep", build11New).Count, "Deep has 61 applicable tweaks on Windows 11 24H2+");
+            Equal(12, Catalog.PresetTweakIds("gaming", build10).Count, "Gaming has 12 applicable tweaks on Windows 10");
+            Equal(12, Catalog.PresetTweakIds("gaming", build11).Count, "Gaming has 12 applicable tweaks on Windows 11");
+            Check(Catalog.FindTweak("explorer-ads").InClean && Catalog.FindTweak("autoplay").InBalanced && !Catalog.FindTweak("autoplay").InClean, "v1.2 new tweaks sit in the expected presets");
+            Check(Catalog.FindTweak("gamedvr-history").InGaming, "game history tweak is part of the Gaming preset");
+            Check(Catalog.FindTweak("usb-suspend").InDeep && !Catalog.FindTweak("usb-suspend").InBalanced, "usb tweak is deep-only");
+            Equal(46, Catalog.Apps.Count, "catalog has 46 apps");
             Check(!Catalog.FindTweak("widgets").IsApplicable(build10), "Widgets tweak is Windows 11 only");
             Check(Catalog.FindTweak("widgets").IsApplicable(build11), "Widgets tweak applies on Windows 11");
             Check(!Catalog.FindTweak("copilot-policy").IsApplicable(build10), "Copilot tweak is Windows 11 only");
@@ -377,14 +383,16 @@ namespace LumenTests
         private static void TestCleanupScan()
         {
             Console.WriteLine("[cleanup scan]");
-            List<CleanupItemResult> scan = CleanupService.Scan(new string[] { "user-temp", "thumb-cache", "crash-dumps", "recycle-bin", "d3d-cache", "wer-reports", "do-cache", "update-cache" });
-            Equal(8, scan.Count, "scan returns a result per target");
+            List<CleanupItemResult> scan = CleanupService.Scan(new string[] { "user-temp", "thumb-cache", "crash-dumps", "recycle-bin", "d3d-cache", "gpu-caches", "inet-cache", "wer-reports", "do-cache", "update-cache" });
+            Equal(10, scan.Count, "scan returns a result per target");
             Check(scan.All(delegate(CleanupItemResult r) { return r.Ok; }), "read-only scan succeeds for all targets");
             Check(scan.All(delegate(CleanupItemResult r) { return r.Bytes >= 0; }), "scan sizes are non-negative");
-            Equal(9, CleanupService.Targets.Length, "nine cleanup targets defined");
-            Equal(7, CleanupService.Targets.Count(delegate(CleanupTarget t) { return t.DefaultSelected; }), "seven cleanup targets are selected by default");
+            Equal(11, CleanupService.Targets.Length, "eleven cleanup targets defined");
+            Equal(8, CleanupService.Targets.Count(delegate(CleanupTarget t) { return t.DefaultSelected; }), "eight cleanup targets are selected by default");
             Equal(false, CleanupService.FindTarget("recycle-bin").DefaultSelected, "Recycle Bin is not selected by default");
             Equal(false, CleanupService.FindTarget("update-cache").DefaultSelected, "Windows Update cache is not selected by default");
+            Equal(false, CleanupService.FindTarget("gpu-caches").DefaultSelected, "GPU driver shader caches are not selected by default");
+            Equal(true, CleanupService.FindTarget("inet-cache").DefaultSelected, "Internet cache is selected by default");
         }
 
         private static void TestAppScript()
@@ -578,6 +586,75 @@ namespace LumenTests
             bool threwNoTag = false;
             try { UpdateChecker.Parse("{\"message\":\"Not Found\"}", "1.1.0"); } catch (InvalidDataException) { threwNoTag = true; }
             Check(threwNoTag, "response without a tag is rejected");
+        }
+
+        private static void TestRestorePoints()
+        {
+            Console.WriteLine("[restore points]");
+            string error = null;
+            string output = "LUMENRPL|12|2026-12-20 09:15:00|Lumen Debloat\r\nLUMENRPL|15|2026-12-24 18:02:11|Before update\r\nLUMENRPL|END\r\n";
+            List<RestorePointInfo> pts = SystemRestore.ParsePoints(output, out error);
+            Check(error == null, "valid restore point output parses without error");
+            Equal(2, pts.Count, "two restore points parsed");
+            Equal(15, pts[0].SequenceNumber, "newest restore point comes first");
+            Equal("Before update", pts[0].Description, "description parsed");
+            Check(pts[0].HasTime && pts[0].Created.Year == 2026 && pts[0].Created.Month == 12 && pts[0].Created.Day == 24 && pts[0].Created.Hour == 18, "creation time parsed");
+            Equal("Lumen Debloat", pts[1].Description, "older restore point description parsed");
+
+            string err = null;
+            List<RestorePointInfo> empty = SystemRestore.ParsePoints("LUMENRPL|END\r\n", out err);
+            Check(err == null && empty.Count == 0, "empty restore point list is valid");
+
+            string err2 = null;
+            List<RestorePointInfo> failed = SystemRestore.ParsePoints("LUMENRPL|ERR|Access denied\r\n", out err2);
+            Check(failed.Count == 0 && err2 == "Access denied", "error marker is surfaced");
+
+            string err3 = null;
+            SystemRestore.ParsePoints("nothing useful", out err3);
+            Check(!string.IsNullOrEmpty(err3), "unexpected output becomes an error");
+
+            string err4 = null;
+            List<RestorePointInfo> noTime = SystemRestore.ParsePoints("LUMENRPL|3||Something old\r\nLUMENRPL|END\r\n", out err4);
+            Check(noTime.Count == 1 && !noTime[0].HasTime, "missing timestamp is tolerated");
+            Equal("Something old", noTime[0].Description, "description kept when timestamp missing");
+        }
+
+        private static void TestHealthInspector()
+        {
+            Console.WriteLine("[health inspector]");
+            Equal(100, HealthInspector.ScoreFor(0, 0), "perfect score with no findings");
+            Equal(93, HealthInspector.ScoreFor(1, 0), "each notice costs 7 points");
+            Equal(86, HealthInspector.ScoreFor(0, 1), "each warning costs 14 points");
+            Equal(0, HealthInspector.ScoreFor(20, 20), "score never goes negative");
+            Equal("Looking good", HealthInspector.GradeFor(95), "high score grade");
+            Equal("A few things to tighten", HealthInspector.GradeFor(75), "mid score grade");
+            Equal("Needs attention", HealthInspector.GradeFor(40), "low score grade");
+
+            HealthReport report = HealthInspector.Inspect(OsInfo.Detect(), 0, false);
+            Check(report.Findings.Count >= 6, "health check returns core findings (" + report.Findings.Count + ")");
+            Check(report.Score >= 0 && report.Score <= 100, "health score is within range (" + report.Score + ")");
+            Check(report.GoodCount + report.NoticeCount + report.WarningCount == report.Findings.Count, "finding counters add up");
+            bool rebootFound = false, backupFound = false, startupFound = false, allFields = true;
+            foreach (HealthFinding f in report.Findings)
+            {
+                if (string.IsNullOrEmpty(f.Id) || string.IsNullOrEmpty(f.Title) || string.IsNullOrEmpty(f.Detail)) allFields = false;
+                if (f.Severity < 0 || f.Severity > 2) allFields = false;
+                if (f.Id == "reboot") rebootFound = true;
+                if (f.Id == "backup")
+                {
+                    backupFound = true;
+                    if (f.Title != "No backup saved yet" || f.Severity != HealthInspector.SeverityGood) allFields = false;
+                }
+                if (f.Id == "startup") startupFound = true;
+            }
+            Check(allFields, "findings have complete copy and valid severity");
+            Check(rebootFound && startupFound, "restart and startup checks ran");
+            Check(backupFound, "backup check ran");
+
+            HealthReport pending = HealthInspector.Inspect(OsInfo.Detect(), 3, true);
+            bool undoReady = false;
+            foreach (HealthFinding f in pending.Findings) if (f.Id == "backup" && f.Title == "Undo is ready") undoReady = true;
+            Check(undoReady, "pending backup is reported as undo ready");
         }
     }
 }

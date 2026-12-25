@@ -35,6 +35,8 @@ namespace Lumen
         private bool _cleanupBusy;
         private Dictionary<string, CleanupItemResult> _cleanupResults = new Dictionary<string, CleanupItemResult>(StringComparer.OrdinalIgnoreCase);
         private string _cleanupBanner = "";
+        private HealthReport _health;
+        private int _restorePointVersion;
 
         private readonly List<BackupSession> _backups = new List<BackupSession>();
 
@@ -81,6 +83,16 @@ namespace Lumen
         public bool IsCleanupWorking { get { return _cleanupScanning || _cleanupBusy; } }
         public Dictionary<string, CleanupItemResult> CleanupResults { get { return _cleanupResults; } }
         public string CleanupBanner { get { return _cleanupBanner; } }
+        public int RestorePointVersion { get { return _restorePointVersion; } }
+
+        public HealthReport Health
+        {
+            get
+            {
+                if (_health == null) _health = HealthInspector.Inspect(_os, _backups.Count, HasPendingBackup());
+                return _health;
+            }
+        }
 
         public int ApplicableTweaksCount
         {
@@ -652,6 +664,7 @@ namespace Lumen
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            if (keyData == (Keys.Control | Keys.K)) { ShowCommandPalette(); return true; }
             if (keyData == (Keys.Control | Keys.Tab)) { CyclePage(1); return true; }
             if (keyData == (Keys.Control | Keys.Shift | Keys.Tab)) { CyclePage(-1); return true; }
             if ((keyData & Keys.Control) == Keys.Control && (keyData & (Keys.Alt | Keys.Shift)) == 0)
@@ -714,6 +727,7 @@ namespace Lumen
         public void RefreshAll()
         {
             if (IsDisposed) return;
+            _health = null;
             _sidebar.SetState(BuildSidebarState());
             foreach (PageView p in _pages.Values)
             {
@@ -908,6 +922,7 @@ namespace Lumen
             if (ok)
             {
                 ActivityLog.Write("OK", "System Restore point created.");
+                _restorePointVersion++;
                 RefreshAll();
                 MessageDialog.Tell(this, "Restore point created", "Windows saved a System Restore point named “Lumen Debloat”. You can find it in Windows System Restore.", DialogTone.Success);
             }
@@ -968,6 +983,185 @@ namespace Lumen
             {
                 dlg.ShowDialog(this);
             }
+        }
+
+        public void RefreshRestorePoints()
+        {
+            _restorePointVersion++;
+            RefreshAll();
+        }
+
+        public void RunHealthAction(string kind)
+        {
+            if (string.IsNullOrEmpty(kind)) return;
+            if (kind.StartsWith("page:", StringComparison.OrdinalIgnoreCase)) { Navigate(kind.Substring(5)); return; }
+            if (kind.StartsWith("tool:", StringComparison.OrdinalIgnoreCase)) { RunTool(kind.Substring(5)); }
+        }
+
+        public void ShowCommandPalette()
+        {
+            if (IsDisposed) return;
+            List<PaletteItem> items = BuildPaletteItems();
+            using (CommandPaletteDialog dlg = new CommandPaletteDialog(items))
+            {
+                dlg.ShowDialog(this);
+                PaletteItem sel = dlg.Selected;
+                string query = dlg.Query ?? "";
+                if (sel == null) return;
+                if (sel.Id != null && sel.Id.StartsWith("find:", StringComparison.Ordinal))
+                {
+                    ApplyPaletteFind(sel.Id, query);
+                    return;
+                }
+                if (sel.Run != null) sel.Run();
+            }
+        }
+
+        private void ApplyPaletteFind(string id, string query)
+        {
+            string q = (query ?? "").Trim();
+            string group = id.Substring("find:".Length);
+            PageView page;
+            if (!_pages.TryGetValue(group, out page)) return;
+            Navigate(group);
+            if (group == "apps")
+            {
+                AppsPage ap = page as AppsPage;
+                if (ap != null) ap.SetSearchQuery(q);
+                return;
+            }
+            TweakPage tp = page as TweakPage;
+            if (tp != null) tp.SetSearchQuery(q);
+        }
+
+        private static PaletteItem PaletteAction(string id, string title, string subtitle, string icon, Color tone, string keywords, Action run)
+        {
+            PaletteItem p = new PaletteItem();
+            p.Id = id;
+            p.Title = title;
+            p.Subtitle = subtitle;
+            p.Group = "Actions";
+            p.Icon = icon;
+            p.Tone = tone;
+            p.Keywords = keywords;
+            p.Run = run;
+            return p;
+        }
+
+        private static string TweakPaletteIcon(string group)
+        {
+            if (group == "gaming") return "gamepad";
+            if (group == "performance") return "performance";
+            return "privacy";
+        }
+
+        private static Color TweakPaletteTone(string group)
+        {
+            if (group == "gaming") return Ui.Rose;
+            if (group == "performance") return Ui.Amber;
+            return Ui.Blue;
+        }
+
+        private List<PaletteItem> BuildPaletteItems()
+        {
+            List<PaletteItem> items = new List<PaletteItem>();
+
+            string[] pageIcons = new string[] { "overview", "activity", "privacy", "performance", "gamepad", "apps", "cleanup", "tools", "restore" };
+            for (int i = 0; i < PageOrder.Length; i++)
+            {
+                string key = PageOrder[i];
+                PaletteItem p = new PaletteItem();
+                p.Id = "page:" + key;
+                p.Title = NavLabel(key);
+                p.Subtitle = "Page  ·  Ctrl+" + (i + 1);
+                p.Group = "Pages";
+                p.Icon = pageIcons[i];
+                p.Tone = Ui.Blue;
+                p.Keywords = "go open jump navigate page";
+                string target = key;
+                p.Run = delegate { Navigate(target); };
+                items.Add(p);
+            }
+
+            items.Add(PaletteAction("action:apply", "Review and apply changes", "Opens the plan preview for the current selection", "check", Ui.Accent, "plan confirm run apply execute", delegate { RequestApply(); }));
+            if (HasPendingBackup())
+            {
+                items.Add(PaletteAction("action:undo", "Undo last apply", "Restores the changes from your most recent backup", "restore", Ui.Amber, "revert rollback backup undo", delegate { RequestUndo(); }));
+            }
+            items.Add(PaletteAction("action:restore-point", "Create System Restore point", "Snapshots system settings with Windows System Protection", "clock", Ui.Blue, "checkpoint snapshot protection", delegate { RequestRestorePoint(); }));
+            items.Add(PaletteAction("action:cleanup-scan", "Scan for cleanup", "Opens Cleanup and measures what can be safely removed", "cleanup", Ui.Accent, "junk temp disk scan free space", delegate { Navigate("cleanup"); RequestCleanupScan(); }));
+            items.Add(PaletteAction("action:update", "Check for updates", "Asks GitHub whether a newer Lumen build exists", "refresh", Ui.Blue, "version upgrade github update", delegate { RunTool("check-update"); }));
+            items.Add(PaletteAction("action:whats-new", "What's new in 1.2", "Highlights from the latest updates", "sparkle", Ui.Violet, "changelog release notes whats new", delegate { ShowWhatsNew(); }));
+            items.Add(PaletteAction("action:export", "Export profile", "Saves your selection to an XML file", "arrow", Ui.Blue, "save share selection file xml export", delegate { ExportProfile(); }));
+            items.Add(PaletteAction("action:import", "Import profile", "Loads a selection from an exported XML file", "arrow", Ui.Blue, "load selection file xml import", delegate { ImportProfile(); }));
+            items.Add(PaletteAction("action:reset", "Reset selection", "Puts everything back to the Balanced preset", "refresh", Ui.Amber, "defaults clear balanced reset", delegate { ResetSelection(); }));
+            items.Add(PaletteAction("action:free-ram", "Free up memory", "Trims working sets of background apps without closing them", "performance", Ui.Amber, "ram memory trim free", delegate { RunTool("free-ram"); }));
+            items.Add(PaletteAction("action:report", "System report", "Saves a detailed text report of this PC", "report", Ui.Blue, "diagnostics info export report", delegate { RunTool("system-report"); }));
+            items.Add(PaletteAction("action:data-folder", "Open Lumen data folder", "Backups, profiles and logs live here", "folder", Ui.Blue, "backup files explorer folder data", delegate { RunTool("data-folder"); }));
+
+            foreach (ToolsPage.PaletteEntry e in ToolsPage.PaletteEntries())
+            {
+                PaletteItem t = new PaletteItem();
+                t.Id = "tool:" + e.Id;
+                t.Title = e.Title;
+                t.Subtitle = "Tool  ·  " + e.Desc;
+                t.Group = "Tools";
+                t.Icon = string.IsNullOrEmpty(e.Icon) ? "tools" : e.Icon;
+                t.Tone = PageDraw.ToneMain(e.Tone);
+                t.Keywords = e.Id + " tool";
+                string toolId = e.Id;
+                t.Run = delegate { RunTool(toolId); };
+                items.Add(t);
+            }
+
+            foreach (TweakDef tw in Catalog.Tweaks)
+            {
+                if (!tw.IsApplicable(_os.Build)) continue;
+                TweakDef t = tw;
+                bool on = _selectedTweaks.Contains(t.Id);
+                PaletteItem p = new PaletteItem();
+                p.Id = "tweak:" + t.Id;
+                p.Title = t.Title;
+                p.Subtitle = (on ? "On" : "Off") + "  ·  " + Catalog.GroupLabel(t.Group) + "  ·  " + t.Section;
+                p.Group = "Tweaks";
+                p.Icon = TweakPaletteIcon(t.Group);
+                p.Tone = TweakPaletteTone(t.Group);
+                p.Keywords = t.Id + " " + t.Section + " toggle enable disable tweak";
+                string tid = t.Id;
+                string title = t.Title;
+                p.Run = delegate
+                {
+                    bool now = ToggleTweak(tid);
+                    ShowToast((now ? "Enabled: " : "Disabled: ") + title, now ? "check" : "refresh", Ui.Accent);
+                };
+                items.Add(p);
+            }
+
+            foreach (AppDef app in Catalog.Apps)
+            {
+                AppDef a = app;
+                bool queued = _selectedApps.Contains(a.Id);
+                string sub = queued ? "Queued for removal" : "Not queued";
+                if (GetAppPresence(a.Id) == AppPresence.Missing) sub += "  ·  not installed";
+                PaletteItem p = new PaletteItem();
+                p.Id = "app:" + a.Id;
+                p.Title = a.Title;
+                p.Subtitle = sub;
+                p.Group = "Apps";
+                p.Icon = "apps";
+                p.Tone = Ui.Violet;
+                p.Keywords = a.Id + " " + string.Join(" ", a.Packages) + " app remove uninstall queue";
+                string aid = a.Id;
+                string title = a.Title;
+                p.Run = delegate
+                {
+                    bool now = ToggleApp(aid);
+                    ShowToast(title + (now ? " queued for removal" : " removed from queue"), now ? "trash" : "refresh", Ui.Violet);
+                };
+                items.Add(p);
+            }
+
+            return items;
         }
 
         public void ExportProfile()
