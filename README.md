@@ -3,98 +3,112 @@
 [![ci](https://github.com/Time2207/LumenDebloat/actions/workflows/ci.yml/badge.svg)](https://github.com/Time2207/LumenDebloat/actions/workflows/ci.yml)
 [![license](https://img.shields.io/github/license/Time2207/LumenDebloat)](LICENSE)
 
-A clean, reversible debloat and tuning tool for Windows 10 and Windows 11, with a custom dark interface and a local backup before every change.
+A debloat and tuning tool for Windows 10 and 11. It keeps a backup of every change it makes, so you can put things back when something breaks.
 
-Lumen Debloat is a single portable executable (`LumenDebloat.exe`). It needs no installer, no account, no telemetry and no network connection — the only network request is the optional *Check for updates* you trigger yourself. Version 1.1.0 adds a Gaming page and preset, a searchable catalog, accent colors, per-backup restore details and profile export/import.
+It's one portable exe. There's no installer, no account and no telemetry. It works offline; the only time it touches the network is when you click **Check for updates**.
 
 ## Download
 
-Grab `LumenDebloat.exe` from the [latest release](https://github.com/Time2207/LumenDebloat/releases/latest) and run it. To build it yourself, see [Build from source](#build-from-source).
-
-## What it does
-
-- **Animated, fully custom UI** — pages slide and fade in the direction you navigate, the sidebar highlight glides between items, the overview gauge, plan bars and counts tween to your plan, presets and group toggles animate in a quick stagger, dialogs fade in with a springy icon, the apply progress bar has a live shimmer and percentage counter, cleanup totals count up, and small toasts confirm actions. Keyboard shortcuts: `Ctrl+Tab` / `Ctrl+Shift+Tab` to cycle pages, `Ctrl+1`–`Ctrl+9` to jump straight to one, and `Ctrl+F` to search tweaks or apps.
-- **Accent colors** — pick Mint, Sky, Violet, Amber, Rose or Lime in **Tools → Accent color**. The whole interface retints instantly and the choice is remembered.
-- **Search** — press `Ctrl+F` on **Privacy**, **Performance**, **Gaming** or **Apps** to filter as you type, with a live match count and an empty-state hint.
-- **System status** — a live dashboard with animated CPU and memory gauges, a CPU activity sparkline, per-drive free space bars, this-PC details (processor, graphics, Windows build, architecture, uptime, power source, restart-pending state), active network adapters (address, gateway, link speed), startup entries from the Run keys and Startup folders, and the top memory-using processes with tweening bars. Readings refresh while the page is open and never leave the PC.
-- **Memory boost** — *Free up memory* on the Status page (or *Free up RAM* on Tools) trims process working sets and clears cached standby memory, then reports how much was freed and animates the memory gauge down. No apps are closed and nothing is written to disk or the registry; run as administrator to also clear the standby cache.
-- **Presets** — start from *Clean Start*, *Balanced* (recommended), *Deep Trim* or *Gaming*, or pick individual items. Each page's header has an *All on* / *All off* switch for its whole group.
-- **Privacy & telemetry** — 25 tweaks covering diagnostic data, telemetry services and scheduled tasks, advertising ID, app launch tracking, tailored experiences, feedback prompts, activity history, clipboard history and sync, location, error reporting, Recall (Windows 11 24H2+), consumer features, Windows tips and suggestions, delivery optimization, search highlights, typing and inking personalization, and recent files in File Explorer.
-- **Performance & responsiveness** — 23 tweaks covering Game DVR, foreground priority, mouse acceleration, menu and startup delays, window and taskbar animations, background Store apps, taskbar widgets, transparency, legacy services, hibernation, EcoQoS power throttling, closing hung apps and faster shutdown, and the High Performance power plan. Tweaks that need a newer Windows build are shown greyed out and skipped automatically.
-- **Gaming & latency** — 5 tweaks covering Game Mode, Game DVR and background capture, GPU scheduling (HAGS), fullscreen optimizations and Xbox background services. The *Gaming* preset turns on Game Mode, high-performance power and GPU scheduling while leaving capture tweaks off.
-- **Apps** — remove up to 43 bundled consumer apps (News, Weather, Solitaire, Clipchamp, Teams consumer, Copilot, Quick Assist, Xbox apps, Voice Recorder, Sticky Notes, Whiteboard, Power Automate, Print 3D, Bing Translator, Power BI, Journal, Wallet, Family, Network Speed Test, etc.). Detection scans packages for the current user and provisioned packages for all users. Removed apps can be reinstalled from the Microsoft Store at any time.
-- **Cleanup** — reclaim disk space from 9 locations: user temporary files, Windows Temp, crash dumps, thumbnail/icon cache, the Recycle Bin (off by default), DirectX shader cache, Windows Error Reporting files, Delivery Optimization cache and the Windows Update download cache (off by default). Sizes are scanned first and nothing is deleted without confirmation.
-- **Tools** — 27 shortcuts in five groups: restart Windows Explorer (with confirmation), flush the DNS cache, free up RAM, create a battery report, save a system report, export/import a profile; open Startup apps, the Startup folder, the Temp folder, Services, Task Scheduler, System Restore, Windows Update, Programs & features, Event Viewer, Resource Monitor, System Information; Task Manager, Device Manager, Power options, Disk Management, Microsoft Store, the Lumen data folder; plus Check for updates, What's new and Reset selection.
-- **Check for updates** — the *Check for updates* pill next to the version in the title bar (and *Tools → Check for updates*) asks GitHub (`Time2207/LumenDebloat`) for the latest release, tells you whether you are current, and offers to open the release page when a newer version exists. It only runs when you click it and sends nothing besides the request itself.
-- **System report** — exports a plain-text snapshot (OS, hardware, memory, drives, selected tweaks, queued apps, detected catalog apps and backups) to `%LOCALAPPDATA%\LumenDebloat\Reports` and offers to open it. Nothing is uploaded.
-- **Backup & restore** — every apply saves a timestamped XML backup under `%LOCALAPPDATA%\LumenDebloat\Backups` before writing anything. Click any backup in history to see every recorded registry value, service, task, power plan, tweak and removed app, then restore it directly or delete the backup file. Activity history lives on the same page.
-- **Export & import profiles** — save your preset, tweaks, app queue and cleanup choices to a portable XML file and load it on another PC. Nothing is applied until you press Review & apply.
-- **Apply log** — when a plan finishes you can save the full step-by-step log to `Reports\apply-log-YYYYMMDD-HHmmss.txt`.
-- **What's new** — the first launch of a new version shows a short summary of what changed since the last one.
-
-## Safety
-
-- **Backup first.** Registry values, service configurations, scheduled task states and power plans are recorded in a backup session before any change. If the backup cannot be written, the plan stops.
-- **Undo is real.** *Backup & restore → Undo last apply* puts back the saved values and reports exactly what was restored, and any earlier backup can be restored from its details dialog. Removed apps are not reinstalled automatically — reinstall them from the Microsoft Store if you want them back.
-- **Never touched:** Windows Security / Defender, Windows Update, Microsoft Store, Edge, servicing and security services, user documents, browser data and installed desktop programs.
-- **No background network use.** Every feature works offline. The single optional network call is *Tools → Check for updates*, which does a read-only GET to the GitHub releases API for `Time2207/LumenDebloat` and never downloads or runs anything by itself — it only opens the release page in your browser if you ask.
-- **Optional System Restore point.** The review dialog offers to create a System Restore point before applying (skipped automatically when System Protection is off).
-- **Administrator gating.** Applying changes, undoing and creating a restore point require elevation. Lumen asks to restart itself as administrator and remembers your selections. You can still browse every page and scan cleanup sizes without admin rights.
-
-## Requirements
-
-- Windows 10 (1809 or newer) or Windows 11, 64-bit.
-- .NET Framework 4.8 (included in Windows 10 1903+ and all Windows 11 releases).
-- Administrator rights to apply, undo, or create restore points.
+Get `LumenDebloat.exe` from the [latest release](https://github.com/Time2207/LumenDebloat/releases/latest) and run it. To build it yourself, see [Build from source](#build-from-source).
 
 ## Usage
 
-1. Run `LumenDebloat.exe` (from the release, or `dist\LumenDebloat.exe` after building). Accept the elevation prompt (or pass `--no-elevate` to browse without admin rights).
-2. Choose a preset on **Overview** or switch individual items on **Privacy**, **Performance**, **Gaming** and **Apps** (press `Ctrl+F` to search). Use **Tools** for quick maintenance actions like restarting Explorer, flushing the DNS cache or changing the accent color.
-3. Select **Review & apply** to see exactly what will change, optionally tick *Create a System Restore point first*, and apply.
-4. If anything feels wrong, open **Backup & restore** and select **Undo last apply**, or click a specific backup to inspect and restore or delete it.
+1. Run `LumenDebloat.exe` and accept the admin prompt. You can pass `--no-elevate` to browse without admin rights.
+2. Pick a preset on **Overview**, or turn individual tweaks and apps on yourself. `Ctrl+F` searches on the tweak and app pages.
+3. Hit **Review & apply**. You can tick *Create a System Restore point first* there. Then apply.
+4. If something goes wrong, open **Backup & restore**. *Undo last apply* puts the latest backup back, and clicking any backup in the list lets you see what's in it, restore it, or delete it.
 
-Command-line switches:
+## What's in it
+
+**Tweaks (53 total)**
+
+- **Privacy**, 25 tweaks: diagnostic data, telemetry services and tasks, ad ID, app launch tracking, tailored experiences, feedback prompts, activity history, clipboard history and sync, location, error reporting, Recall (Windows 11 24H2+), consumer features, tips and suggestions, delivery optimization, search highlights, typing/inking personalization, recent files in Explorer.
+- **Performance**, 23 tweaks: Game DVR, foreground priority, mouse acceleration, menu and startup delays, window and taskbar animations, background Store apps, taskbar widgets, transparency, legacy services, hibernation, EcoQoS power throttling, closing hung apps, faster shutdown, High Performance power plan.
+- **Gaming**, 5 tweaks: Game Mode, Game DVR and background capture, GPU scheduling (HAGS), fullscreen optimizations, Xbox background services.
+
+Tweaks that need a newer Windows build are greyed out on older builds instead of being forced.
+
+**Presets**
+
+- **Clean Start**: safe defaults.
+- **Balanced**: the recommended one.
+- **Deep Trim**: everything that applies to your build.
+- **Gaming**: Game Mode, GPU scheduling, fullscreen optimizations, lower input and menu delays, High Performance power plan; Xbox services stay off by default.
+
+You can still mix and match; the preset label just becomes Custom.
+
+**Apps**
+
+43 bundled consumer apps can be removed, including News, Weather, Solitaire, Clipchamp, Teams consumer, Copilot, Quick Assist, Xbox apps, Voice Recorder, Sticky Notes, Whiteboard, Power Automate, Print 3D, Bing Translator, Power BI, Journal, Wallet, Family and Network Speed Test.
+
+Detection checks installed packages for the current user and provisioned packages. Removed apps aren't touched anywhere else, and you can reinstall them from the Store.
+
+**Cleanup**
+
+9 locations, sizes scanned before anything is deleted: user temp, Windows Temp, crash dumps, thumbnail/icon cache, Recycle Bin (off by default), DirectX shader cache, Windows Error Reporting files, Delivery Optimization cache, Windows Update download cache (off by default). Files in use are skipped.
+
+**Status**
+
+Live CPU and memory gauges, CPU sparkline, drive usage, top memory processes. Plus network adapters, startup entries from Run keys and Startup folders, GPU name, and whether Windows is waiting for a restart. The memory boost button trims working sets and clears standby cache; it doesn't close apps.
+
+**Tools**
+
+27 shortcuts, grouped:
+
+- Maintenance: Restart Explorer, Flush DNS, Temp folder, Startup apps, Startup folder
+- Optimize: Free up RAM, Battery report, System report, Export profile, Import profile
+- Windows tools: Services, Task Scheduler, System Restore, Windows Update, Programs & features, Event Viewer, Resource Monitor, System Information
+- System: Task Manager, Device Manager, Power options, Disk Management, Microsoft Store, Lumen data folder
+- Lumen: Check for updates, What's new, Reset selection
+
+**The rest**
+
+- **Profiles**: export your tweaks, app queue and cleanup picks to an XML file and import it on another PC.
+- **Apply log**: after a plan finishes you can save the step-by-step log to `Reports`.
+- **Accent color**: Mint, Sky, Violet, Amber, Rose or Lime, picked in Tools.
+- **What's new**: shows once after updating to a new version.
+
+## Safety
+
+- Backups are written before any change. If the backup can't be saved, the apply stops.
+- Undo restores registry values, service start types, scheduled tasks and the power plan. Removed apps are not reinstalled; grab them from the Store if you want them back.
+- Lumen never touches Defender, Windows Update, the Store, Edge, servicing/security services, your documents, browser data or installed desktop programs.
+- Applying, undoing and creating restore points need admin rights. Lumen asks to relaunch itself elevated and keeps your selection.
+- Check for updates does one GET to the GitHub releases API for `Time2207/LumenDebloat`. It never downloads or runs anything; it only offers to open the release page in your browser.
+
+## Requirements
+
+- Windows 10 1809+ or Windows 11, 64-bit
+- .NET Framework 4.8 (already present on Windows 10 1903+ and all Windows 11 installs)
+- Admin rights to apply, undo, or create restore points
+
+## Command line and shortcuts
 
 | Switch | Effect |
 | --- | --- |
-| `--page=<overview\|system\|privacy\|performance\|gaming\|apps\|cleanup\|tools\|restore>` | Open a specific page on start. |
-| `--no-elevate` | Never try to restart as administrator. |
-
-Keyboard shortcuts:
+| `--page=<overview\|system\|privacy\|performance\|gaming\|apps\|cleanup\|tools\|restore>` | Open a page on start |
+| `--no-elevate` | Don't try to relaunch as administrator |
 
 | Keys | Action |
 | --- | --- |
-| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous page. |
-| `Ctrl+1` … `Ctrl+9` | Jump to Overview, Status, Privacy, Performance, Gaming, Apps, Cleanup, Tools, Backup & restore. |
-| `Ctrl+F` | Focus the search box on a tweak or app page (`Esc` clears or leaves it). |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous page |
+| `Ctrl+1` … `Ctrl+9` | Jump to Overview, Status, Privacy, Performance, Gaming, Apps, Cleanup, Tools, Backup & restore |
+| `Ctrl+F` | Search on tweak or app pages (`Esc` clears or leaves the box) |
 
-Data written by Lumen Debloat (nothing is written elsewhere):
+## Files Lumen writes
 
-- `%LOCALAPPDATA%\LumenDebloat\settings.xml` — your current selection, preset, accent color and last-seen version.
-- `%LOCALAPPDATA%\LumenDebloat\Backups\backup-YYYYMMDD-HHmmss.xml` — local backups for undo.
-- `%LOCALAPPDATA%\LumenDebloat\activity.log` — recent activity shown on the Backup & restore page.
-- `%LOCALAPPDATA%\LumenDebloat\Reports\lumen-report-YYYYMMDD-HHmmss.txt` — system reports you choose to save.
-- `%LOCALAPPDATA%\LumenDebloat\Reports\battery-report-YYYYMMDD-HHmmss.html` — battery reports you choose to create.
-- `%LOCALAPPDATA%\LumenDebloat\Reports\apply-log-YYYYMMDD-HHmmss.txt` — apply logs you choose to save.
+Everything stays under `%LOCALAPPDATA%\LumenDebloat`:
+
+- `settings.xml`: selection, preset, accent, last-seen version
+- `Backups\backup-YYYYMMDD-HHmmss.xml`: one per apply, used for undo
+- `activity.log`: recent activity for the Backup & restore page
+- `Reports\lumen-report-*.txt`: system reports you save
+- `Reports\battery-report-*.html`: battery reports you create
+- `Reports\apply-log-*.txt`: apply logs you save
 
 ## Build from source
 
-The project uses only the C# 5 compiler that ships with the .NET Framework (no SDK, no NuGet packages, no external dependencies).
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1          # build UI + tests
-powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Test    # build and run tests
-```
-
-Outputs:
-
-- `dist\LumenDebloat.exe` — the application (AnyCPU, works on x64 Windows).
-- `build\LumenDebloat.Tests.exe` — engine test suite (catalog, presets, value codec, backup XML, HKCU apply/revert, cleanup, app-removal script safety, app detection).
-
-The application icon is generated by `tools\make-icon.ps1` into `assets\lumen.ico` if it is missing.
-
-Or use the built-in PowerShell script:
+It builds with the C# 5 compiler that ships with .NET Framework. No SDK, no NuGet, no other dependencies.
 
 ```powershell
 .\build.ps1          # build UI + tests
@@ -102,29 +116,35 @@ Or use the built-in PowerShell script:
 .\build.ps1 -Run     # build and launch without elevation
 ```
 
-Releases are automated: pushing a `v*` tag (for example `git tag v1.0.0 && git push origin v1.0.0`) builds, tests and attaches `LumenDebloat.exe` to a GitHub release. Every push and pull request runs the test suite via [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+Outputs:
+
+- `dist\LumenDebloat.exe`: the app (AnyCPU)
+- `build\LumenDebloat.Tests.exe`: engine tests
+
+`tools\make-icon.ps1` generates `assets\lumen.ico` if it's missing.
+
+Pushing a `v*` tag (like `git tag v1.1.0 && git push origin v1.1.0`) builds, tests and attaches the exe to a GitHub release. Pushes and PRs run the tests via [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
 ### Project layout
 
-| Path | Purpose |
+| Path | What's in it |
 | --- | --- |
-| `src\Engine.cs` | Catalog models, OS detection, registry/service/task/power helpers, backup format, apply/revert engine, app removal, cleanup, memory optimizer, profile export/import, startup and network inspectors, update checker, system report, activity log. |
-| `src\Catalog.cs` | The 53 tweaks (privacy, performance, gaming), 43 apps, presets and grouping metadata. |
-| `src\UiKit.cs` | Drawing helpers, theme and accent palette, icons, easing, custom controls (animated sidebar, title bar, toasts, scrollable page base with directional transitions). |
-| `src\Pages.cs` | Overview, Status, Privacy, Performance, Gaming, Apps, Cleanup, Tools and Backup & restore pages. |
-| `src\Dialogs.cs` | Review/Progress/Complete apply dialog, message dialog, busy dialog, What's new dialog, backup details dialog. |
-| `src\MainForm.cs` | Window shell, state, settings persistence, page navigation and actions. |
-| `src\Program.cs` | Entry point, elevation handling, assembly metadata. |
-| `src\app.manifest` | System DPI awareness, supported OS list, `asInvoker` manifest. |
-| `tests\EngineTests.cs` | Self-contained test runner for the engine. |
+| `src\Engine.cs` | Models, OS detection, registry/service/task/power helpers, backup format, apply and revert, app removal, cleanup, memory optimizer, profiles, startup/network inspectors, update checker, report, activity log |
+| `src\Catalog.cs` | 53 tweaks, 43 apps, presets, groups |
+| `src\UiKit.cs` | Drawing helpers, theme and accents, icons, easing, sidebar, title bar, toasts, page base class |
+| `src\Pages.cs` | Overview, Status, Privacy, Performance, Gaming, Apps, Cleanup, Tools, Backup & restore |
+| `src\Dialogs.cs` | Apply dialog, message/busy dialogs, What's new, backup details |
+| `src\MainForm.cs` | Window shell, state, settings, navigation, actions |
+| `src\Program.cs` | Entry point, elevation, assembly metadata |
+| `src\app.manifest` | DPI awareness, supported OS list, `asInvoker` |
+| `tests\EngineTests.cs` | Engine test runner |
 
-## Notes and limitations
+## Notes
 
-- App removal uses `Remove-AppxPackage` / `Remove-AppxProvisionedPackage` for the current user; preinstalled packages that Windows re-provisions for new user accounts are removed for the provisioned set as well where permitted.
-- Tweaks tied to newer builds (for example Windows 11 taskbar options) are filtered or skipped on unsupported builds rather than forced.
-- Undo restores the values captured in the backup. If another tool changes the same setting afterwards, the restore overwrites it with the backed-up value.
-- Cleanup skips files in use and never touches Downloads, Documents, browser data or installed programs.
-- Some tweaks (for example disabling mouse acceleration or power plan changes) take effect after signing out or restarting.
+- App removal uses `Remove-AppxPackage` / `Remove-AppxProvisionedPackage`. Provisioned copies are removed too where Windows allows it.
+- Undo writes back the values from the backup. If something else changed the same setting since, the backup wins.
+- Cleanup skips locked files and never touches Downloads, Documents, browser data or installed programs.
+- A few tweaks (mouse acceleration, power plan) only take effect after signing out or a restart.
 
 ## License
 
