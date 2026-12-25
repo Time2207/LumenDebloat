@@ -52,6 +52,7 @@ namespace LumenTests
             TestInspectors();
             TestMemoryOptimizer();
             TestSystemReport();
+            TestUpdateChecker();
 
             Console.WriteLine();
             Console.WriteLine("Result: " + _passed + " passed, " + _failed + " failed");
@@ -528,6 +529,55 @@ namespace LumenTests
             {
                 try { Directory.Delete(dir, true); } catch { }
             }
+        }
+
+        private static void TestUpdateChecker()
+        {
+            Console.WriteLine("[update checker]");
+            Check(UpdateChecker.RepoUrl == "https://github.com/Time2207/LumenDebloat", "update checker points at the Time2207 repository");
+            Check(UpdateChecker.LatestApiUrl == "https://api.github.com/repos/Time2207/LumenDebloat/releases/latest", "update checker uses the GitHub releases API");
+
+            Equal("1.2.0", UpdateChecker.NormalizeVersion("v1.2.0"), "normalize strips a leading v");
+            Equal("2.0", UpdateChecker.NormalizeVersion("  V2.0-beta.1 "), "normalize trims suffix and spaces");
+            Equal("1.1.0", UpdateChecker.NormalizeVersion("1.1.0"), "normalize keeps plain versions");
+            Equal("", UpdateChecker.NormalizeVersion(null), "normalize handles null");
+
+            Check(UpdateChecker.CompareVersions("1.2.0", "1.1.0") > 0, "newer minor version compares greater");
+            Check(UpdateChecker.CompareVersions("v1.1.0", "1.1.0") == 0, "leading v does not affect comparison");
+            Check(UpdateChecker.CompareVersions("1.10.0", "1.9.9") > 0, "numeric comparison, not string comparison");
+            Check(UpdateChecker.CompareVersions("1.1", "1.1.0") == 0, "missing parts default to zero");
+            Check(UpdateChecker.CompareVersions("1.0.9", "1.1.0") < 0, "older patch version compares lower");
+            Check(UpdateChecker.CompareVersions("", "1.0.0") < 0, "empty version is older than any release");
+
+            string json = "{\"url\":\"https://api.github.com/repos/Time2207/LumenDebloat/releases/1\"," +
+                "\"tag_name\":\"v1.2.0\",\"name\":\"Lumen 1.2\",\"draft\":false," +
+                "\"body\":\"Line one\\nLine \\\"two\\\" \\u2014 done\",\"published_at\":\"2026-12-24T10:00:00Z\"," +
+                "\"html_url\":\"https://github.com/Time2207/LumenDebloat/releases/tag/v1.2.0\"}";
+            UpdateInfo info = UpdateChecker.Parse(json, "1.1.0");
+            Check(info.Available, "newer release is reported as available");
+            Equal("1.2.0", info.LatestVersion, "release tag is normalized");
+            Equal("1.1.0", info.CurrentVersion, "current version is kept");
+            Equal("https://github.com/Time2207/LumenDebloat/releases/tag/v1.2.0", info.ReleaseUrl, "release page URL is read");
+            Equal("Line one\nLine \"two\" — done", info.Notes, "release notes decode escapes");
+            Equal("2026-12-24T10:00:00Z", info.PublishedAt, "published date is read");
+
+            UpdateInfo same = UpdateChecker.Parse("{\"tag_name\":\"v1.1.0\",\"html_url\":\"x\"}", "1.1.0");
+            Check(!same.Available, "same version is not an update");
+
+            UpdateInfo older = UpdateChecker.Parse("{\"tag_name\":\"v1.0.0\",\"html_url\":\"x\"}", "1.1.0");
+            Check(!older.Available, "older release is not an update");
+
+            UpdateInfo minimal = UpdateChecker.Parse("{\"tag_name\":\"v1.3.0\"}", "1.1.0");
+            Equal("https://github.com/Time2207/LumenDebloat/releases/tag/v1.3.0", minimal.ReleaseUrl, "missing html_url falls back to the tag URL");
+            Check(minimal.Notes == "", "missing notes default to empty");
+
+            bool threwNull = false;
+            try { UpdateChecker.Parse(null, "1.1.0"); } catch (InvalidDataException) { threwNull = true; }
+            Check(threwNull, "empty response is rejected");
+
+            bool threwNoTag = false;
+            try { UpdateChecker.Parse("{\"message\":\"Not Found\"}", "1.1.0"); } catch (InvalidDataException) { threwNoTag = true; }
+            Check(threwNoTag, "response without a tag is rejected");
         }
     }
 }

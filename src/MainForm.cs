@@ -1452,6 +1452,59 @@ namespace Lumen
                 return;
             }
 
+            if (id == "check-update")
+            {
+                UpdateInfo info = null;
+                using (BusyDialog busy = new BusyDialog("Checking for updates", "Asking GitHub for the latest Lumen Debloat release…"))
+                {
+                    busy.Work = delegate { info = UpdateChecker.Check(10000); };
+                    busy.ShowDialog(this);
+                    if (busy.Error != null && info == null)
+                    {
+                        info = new UpdateInfo();
+                        info.CurrentVersion = AppPaths.Version;
+                        info.Error = busy.Error.Message;
+                    }
+                }
+                if (IsDisposed || info == null) return;
+                if (!string.IsNullOrEmpty(info.Error))
+                {
+                    ActivityLog.Write("WARN", "Update check failed: " + info.Error);
+                    MessageDialog.Tell(this, "Could not check for updates",
+                        info.Error + "\n\nYou can always check manually at:\n" + UpdateChecker.ReleasesUrl,
+                        DialogTone.Warn);
+                    return;
+                }
+                if (info.Available)
+                {
+                    ActivityLog.Write("TOOLS", "Update available: v" + info.LatestVersion + " (running " + info.CurrentVersion + ").");
+                    ShowToast("Update v" + info.LatestVersion + " available", "sparkle", Ui.Accent);
+                    string msg = "Lumen Debloat " + info.LatestVersion + " is available. You are running " + info.CurrentVersion + ".";
+                    if (!string.IsNullOrEmpty(info.Notes)) msg += "\n\n" + info.Notes;
+                    msg += "\n\nOpen the release page on GitHub to download it?";
+                    if (MessageDialog.Confirm(this, "Update available", msg, DialogTone.Info, "Open release page", "Later"))
+                    {
+                        try
+                        {
+                            ProcessStartInfo psi = new ProcessStartInfo(string.IsNullOrEmpty(info.ReleaseUrl) ? UpdateChecker.ReleasesUrl : info.ReleaseUrl);
+                            psi.UseShellExecute = true;
+                            Process.Start(psi);
+                        }
+                        catch (Exception ex)
+                        {
+                            MessageDialog.Tell(this, "Could not open the release page", ex.Message + "\n\n" + info.ReleaseUrl, DialogTone.Warn);
+                        }
+                    }
+                    return;
+                }
+                ActivityLog.Write("TOOLS", "Checked for updates: up to date (v" + info.CurrentVersion + ").");
+                ShowToast("Lumen is up to date", "check", Ui.Green);
+                MessageDialog.Tell(this, "You're up to date",
+                    "Lumen Debloat " + info.CurrentVersion + " is the latest release on GitHub.",
+                    DialogTone.Success);
+                return;
+            }
+
             if (id == "export-profile") { ExportProfile(); return; }
             if (id == "import-profile") { ImportProfile(); return; }
             if (id == "whats-new") { ShowWhatsNew(); return; }

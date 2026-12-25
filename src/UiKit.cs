@@ -1559,6 +1559,9 @@ namespace Lumen
         private int _hover = -1;
         private int _press = -1;
         private const float BtnW = 46f;
+        private RectangleF _updateRect;
+        private bool _updateHover;
+        private bool _updatePress;
 
         [DllImport("user32.dll")]
         private static extern bool ReleaseCapture();
@@ -1619,7 +1622,21 @@ namespace Lumen
             float verW = Ui.TW(g, verText, verFont) + 14f;
             Ui.FillRound(g, x, 14f, verW, 18f, 9f, Ui.A(Ui.Accent, 26));
             Ui.TextCenter(g, verText, verFont, Ui.Accent, x + verW / 2f, 22.6f);
-            x += verW + 10f;
+            x += verW + 8f;
+
+            Font upFont = Ui.F(FontKind.Semi, 9.6f);
+            string upText = "Check for updates";
+            float upTextW = Ui.TW(g, upText, upFont);
+            float upW = 8f + 11f + 5f + upTextW + 10f;
+            _updateRect = new RectangleF(x, 12f, upW, 22f);
+            Color upBg = _updatePress ? Ui.A(Ui.Accent, 36) : (_updateHover ? Ui.A(Ui.Accent, 24) : Color.FromArgb(18, 26, 38));
+            Color upBorder = _updateHover ? Ui.A(Ui.Accent, 130) : Color.FromArgb(32, 45, 62);
+            Ui.FillRound(g, _updateRect, 11f, upBg);
+            Ui.StrokeRound(g, _updateRect, 11f, upBorder, 1f);
+            Icons.Draw(g, "refresh", new RectangleF(_updateRect.X + 8f, _updateRect.Y + 5.5f, 11f, 11f), Ui.Accent);
+            Ui.TextLeftMiddle(g, upText, upFont, _updateHover ? Ui.Text : Ui.TextSoft, _updateRect.X + 8f + 11f + 5f, 23.3f);
+            x += upW + 10f;
+
             if (!string.IsNullOrEmpty(_subtitle))
             {
                 using (Pen line = new Pen(Color.FromArgb(44, 58, 78), 1f)) g.DrawLine(line, x, 15f, x, 31f);
@@ -1683,10 +1700,12 @@ namespace Lumen
             base.OnMouseMove(e);
             PointF p = new PointF(e.X / Ui.Scale, e.Y / Ui.Scale);
             int idx = HitButton(p);
-            if (idx != _hover)
+            bool up = _updateRect.Contains(p);
+            if (idx != _hover || up != _updateHover)
             {
                 _hover = idx;
-                Cursor = idx >= 0 ? Cursors.Hand : Cursors.Default;
+                _updateHover = up;
+                Cursor = (idx >= 0 || up) ? Cursors.Hand : Cursors.Default;
                 Invalidate();
             }
         }
@@ -1694,10 +1713,12 @@ namespace Lumen
         protected override void OnMouseLeave(EventArgs e)
         {
             base.OnMouseLeave(e);
-            if (_hover != -1)
+            if (_hover != -1 || _updateHover || _updatePress)
             {
                 _hover = -1;
                 _press = -1;
+                _updateHover = false;
+                _updatePress = false;
                 Invalidate();
             }
         }
@@ -1707,6 +1728,12 @@ namespace Lumen
             base.OnMouseDown(e);
             if (e.Button != MouseButtons.Left) return;
             PointF p = new PointF(e.X / Ui.Scale, e.Y / Ui.Scale);
+            if (_updateRect.Contains(p))
+            {
+                _updatePress = true;
+                Invalidate();
+                return;
+            }
             int idx = HitButton(p);
             if (idx >= 0)
             {
@@ -1723,10 +1750,17 @@ namespace Lumen
             base.OnMouseUp(e);
             if (e.Button != MouseButtons.Left) return;
             PointF p = new PointF(e.X / Ui.Scale, e.Y / Ui.Scale);
+            bool wasUpdatePress = _updatePress;
+            _updatePress = false;
             int idx = HitButton(p);
             int press = _press;
             _press = -1;
             Invalidate();
+            if (wasUpdatePress)
+            {
+                if (_updateRect.Contains(p)) _form.RunTool("check-update");
+                return;
+            }
             if (idx >= 0 && idx == press)
             {
                 if (idx == 0) _form.Close();
@@ -1740,7 +1774,7 @@ namespace Lumen
             base.OnMouseDoubleClick(e);
             if (e.Button != MouseButtons.Left) return;
             PointF p = new PointF(e.X / Ui.Scale, e.Y / Ui.Scale);
-            if (HitButton(p) < 0) ToggleMaximize();
+            if (!_updateRect.Contains(p) && HitButton(p) < 0) ToggleMaximize();
         }
     }
 

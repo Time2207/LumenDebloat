@@ -1895,6 +1895,7 @@ namespace Lumen
 
             ToolGroup lumen = new ToolGroup();
             lumen.Title = "Lumen";
+            lumen.Cards.Add(Tool("check-update", "Check for updates", "Ask GitHub for the newest Lumen release. Only contacts the network when you click.", "refresh", "Check", 1));
             lumen.Cards.Add(Tool("whats-new", "What's new", "See everything added in Lumen 1.1.", "sparkle", "View", 2));
             lumen.Cards.Add(Tool("reset-selection", "Reset selection", "Go back to the Balanced preset and default cleanup.", "refresh", "Reset", 4));
             groups.Add(lumen);

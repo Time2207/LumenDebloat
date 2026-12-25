@@ -2904,4 +2904,252 @@ namespace Lumen
             return "Less than a minute";
         }
     }
+
+    public sealed class UpdateInfo
+    {
+        public bool Available;
+        public string CurrentVersion = AppPaths.Version;
+        public string LatestVersion = "";
+        public string ReleaseUrl = UpdateChecker.ReleasesUrl;
+        public string Notes = "";
+        public string PublishedAt = "";
+        public string Error = "";
+    }
+
+    public static class UpdateChecker
+    {
+        public const string RepoOwner = "Time2207";
+        public const string RepoName = "LumenDebloat";
+        public const string RepoUrl = "https://github.com/Time2207/LumenDebloat";
+        public const string ReleasesUrl = "https://github.com/Time2207/LumenDebloat/releases";
+        public const string LatestApiUrl = "https://api.github.com/repos/Time2207/LumenDebloat/releases/latest";
+
+        private static void EnsureTls()
+        {
+            // .NET Framework still defaults to TLS 1.0-era protocols unless told otherwise; GitHub requires TLS 1.2+.
+            try
+            {
+                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)12288;
+            }
+            catch
+            {
+                try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; }
+                catch { }
+            }
+        }
+
+        public static UpdateInfo Check(int timeoutMs)
+        {
+            if (timeoutMs <= 0) timeoutMs = 10000;
+            EnsureTls();
+            string apiError = null;
+            try
+            {
+                string json = Download(LatestApiUrl, timeoutMs, true);
+                return Parse(json, AppPaths.Version);
+            }
+            catch (Exception ex)
+            {
+                apiError = FriendlyError(ex);
+            }
+
+            try
+            {
+                string tag = ResolveLatestTag(timeoutMs);
+                if (!string.IsNullOrEmpty(tag))
+                {
+                    UpdateInfo info = new UpdateInfo();
+                    info.CurrentVersion = AppPaths.Version;
+                    info.LatestVersion = NormalizeVersion(tag);
+                    info.ReleaseUrl = ReleasesUrl + "/tag/" + Uri.EscapeDataString(tag);
+                    info.Available = CompareVersions(info.LatestVersion, info.CurrentVersion) > 0;
+                    return info;
+                }
+            }
+            catch { }
+
+            UpdateInfo failed = new UpdateInfo();
+            failed.CurrentVersion = AppPaths.Version;
+            failed.Error = apiError ?? "Could not reach GitHub. Check your internet connection and try again.";
+            return failed;
+        }
+
+        public static UpdateInfo Parse(string json, string currentVersion)
+        {
+            UpdateInfo info = new UpdateInfo();
+            info.CurrentVersion = string.IsNullOrEmpty(currentVersion) ? AppPaths.Version : currentVersion;
+            if (string.IsNullOrEmpty(json)) throw new InvalidDataException("GitHub returned an empty response.");
+            string tag = ReadJsonString(json, "tag_name");
+            if (string.IsNullOrEmpty(tag) || string.IsNullOrEmpty(NormalizeVersion(tag)))
+                throw new InvalidDataException("The GitHub response did not include a release tag.");
+            info.LatestVersion = NormalizeVersion(tag);
+            string url = ReadJsonString(json, "html_url");
+            info.ReleaseUrl = !string.IsNullOrEmpty(url) ? url : ReleasesUrl + "/tag/" + tag;
+            string body = ReadJsonString(json, "body") ?? "";
+            if (body.Length > 2000) body = body.Substring(0, 2000);
+            info.Notes = body.Replace("\r\n", "\n").Trim();
+            info.PublishedAt = ReadJsonString(json, "published_at") ?? "";
+            info.Available = CompareVersions(info.LatestVersion, info.CurrentVersion) > 0;
+            return info;
+        }
+
+        public static string NormalizeVersion(string version)
+        {
+            if (version == null) return "";
+            string v = version.Trim();
+            while (v.Length > 0 && (v[0] == 'v' || v[0] == 'V' || v[0] == ' ')) v = v.Substring(1).Trim();
+            int cut = v.IndexOfAny(new char[] { '-', '+', ' ' });
+            if (cut >= 0) v = v.Substring(0, cut);
+            return v.Trim();
+        }
+
+        public static int CompareVersions(string left, string right)
+        {
+            int[] a = ParseVersionParts(NormalizeVersion(left));
+            int[] b = ParseVersionParts(NormalizeVersion(right));
+            for (int i = 0; i < 4; i++)
+            {
+                if (a[i] != b[i]) return a[i] < b[i] ? -1 : 1;
+            }
+            return 0;
+        }
+
+        private static int[] ParseVersionParts(string v)
+        {
+            int[] parts = new int[4];
+            if (string.IsNullOrEmpty(v)) return parts;
+            string[] segs = v.Split('.');
+            for (int i = 0; i < 4 && i < segs.Length; i++)
+            {
+                string s = segs[i].Trim();
+                int n = 0;
+                int j = 0;
+                while (j < s.Length && s[j] >= '0' && s[j] <= '9')
+                {
+                    if (n < 100000000) n = n * 10 + (s[j] - '0');
+                    j++;
+                }
+                parts[i] = n;
+            }
+            return parts;
+        }
+
+        private static string Download(string url, int timeoutMs, bool wantJson)
+        {
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+            req.Method = "GET";
+            req.UserAgent = "LumenDebloat/" + AppPaths.Version;
+            if (wantJson) req.Accept = "application/vnd.github+json";
+            req.Timeout = timeoutMs;
+            req.ReadWriteTimeout = timeoutMs;
+            req.AllowAutoRedirect = true;
+            req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+            using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+            using (Stream stream = resp.GetResponseStream())
+            using (StreamReader reader = new StreamReader(stream, Encoding.UTF8))
+            {
+                return reader.ReadToEnd();
+            }
+        }
+
+        private static string ResolveLatestTag(int timeoutMs)
+        {
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(ReleasesUrl + "/latest");
+            req.Method = "HEAD";
+            req.UserAgent = "LumenDebloat/" + AppPaths.Version;
+            req.Timeout = timeoutMs;
+            req.AllowAutoRedirect = false;
+            try
+            {
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse()) { return TagFromUrl(resp.Headers["Location"]); }
+            }
+            catch (WebException ex)
+            {
+                HttpWebResponse resp = ex.Response as HttpWebResponse;
+                if (resp == null) throw;
+                using (resp)
+                {
+                    string location = resp.Headers["Location"];
+                    if (!string.IsNullOrEmpty(location)) return TagFromUrl(location);
+                }
+                return null;
+            }
+        }
+
+        private static string TagFromUrl(string location)
+        {
+            if (string.IsNullOrEmpty(location)) return null;
+            int idx = location.IndexOf("/tag/", StringComparison.OrdinalIgnoreCase);
+            if (idx < 0) return null;
+            string tag = location.Substring(idx + 5).Trim().Trim('/');
+            return tag.Length > 0 ? Uri.UnescapeDataString(tag) : null;
+        }
+
+        private static string FriendlyError(Exception ex)
+        {
+            WebException we = ex as WebException;
+            if (we != null)
+            {
+                HttpWebResponse resp = we.Response as HttpWebResponse;
+                if (resp != null)
+                {
+                    int code = (int)resp.StatusCode;
+                    resp.Close();
+                    if (code == 404) return "No published release was found on GitHub yet.";
+                    if (code == 403) return "GitHub refused the request right now (rate limit). Try again in a little while.";
+                    return "GitHub replied with HTTP " + code + ". Try again later.";
+                }
+                if (we.Status == WebExceptionStatus.Timeout) return "GitHub did not respond in time. Check your connection and try again.";
+                if (we.Status == WebExceptionStatus.NameResolutionFailure || we.Status == WebExceptionStatus.ConnectFailure)
+                    return "Could not reach GitHub. Check your internet connection and try again.";
+                if (we.Status == WebExceptionStatus.SecureChannelFailure || we.Status == WebExceptionStatus.TrustFailure)
+                    return "Could not establish a secure (TLS) connection to GitHub. Make sure TLS 1.2 is enabled in Windows Internet options and try again.";
+            }
+            return string.IsNullOrEmpty(ex.Message) ? "Could not reach GitHub. Check your internet connection and try again." : ex.Message;
+        }
+
+        private static string ReadJsonString(string json, string key)
+        {
+            if (json == null) return null;
+            string needle = "\"" + key + "\"";
+            int i = json.IndexOf(needle, StringComparison.Ordinal);
+            if (i < 0) return null;
+            i += needle.Length;
+            while (i < json.Length && char.IsWhiteSpace(json[i])) i++;
+            if (i >= json.Length || json[i] != ':') return null;
+            i++;
+            while (i < json.Length && char.IsWhiteSpace(json[i])) i++;
+            if (i >= json.Length || json[i] != '"') return null;
+            i++;
+            StringBuilder sb = new StringBuilder();
+            while (i < json.Length)
+            {
+                char c = json[i++];
+                if (c == '"') return sb.ToString();
+                if (c != '\\')
+                {
+                    sb.Append(c);
+                    continue;
+                }
+                if (i >= json.Length) break;
+                char e = json[i++];
+                if (e == 'n') sb.Append('\n');
+                else if (e == 'r') sb.Append('\r');
+                else if (e == 't') sb.Append('\t');
+                else if (e == 'b') sb.Append('\b');
+                else if (e == 'f') sb.Append('\f');
+                else if (e == 'u')
+                {
+                    if (i + 4 <= json.Length)
+                    {
+                        int code;
+                        if (int.TryParse(json.Substring(i, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out code)) sb.Append((char)code);
+                        i += 4;
+                    }
+                }
+                else sb.Append(e);
+            }
+            return sb.ToString();
+        }
+    }
 }
