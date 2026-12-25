@@ -41,6 +41,7 @@ namespace LumenTests
             TestPresets();
             TestCodec();
             TestBackupRoundTrip();
+            TestProfiles();
             TestRealRegistryApplyAndRevert();
             TestDirectoryCleaner();
             TestCleanupScan();
@@ -48,6 +49,7 @@ namespace LumenTests
             TestBytes();
             TestServicesReadOnly();
             TestAppDetection();
+            TestInspectors();
             TestMemoryOptimizer();
             TestSystemReport();
 
@@ -69,7 +71,7 @@ namespace LumenTests
                 if (!idRegex.IsMatch(t.Id) || !ids.Add(t.Id)) allIdsValid = false;
                 if (t.Changes.Count == 0) allHaveChanges = false;
                 if (string.IsNullOrEmpty(t.Title) || string.IsNullOrEmpty(t.Description) || string.IsNullOrEmpty(t.Section) || string.IsNullOrEmpty(t.Group)) allFields = false;
-                if (t.Group != "privacy" && t.Group != "performance") allFields = false;
+                if (t.Group != "privacy" && t.Group != "performance" && t.Group != "gaming") allFields = false;
                 if (t.Title.Length > 58) { allFields = false; Console.WriteLine("    title too long: " + t.Title); }
                 if (t.Description.Length > 170) { allFields = false; Console.WriteLine("    description too long: " + t.Id + " (" + t.Description.Length + ")"); }
                 foreach (ChangeDef c in t.Changes)
@@ -113,7 +115,7 @@ namespace LumenTests
             {
                 if (t.InClean && !t.InBalanced) nested = false;
                 if (t.InBalanced && !t.InDeep) nested = false;
-                if (!t.InClean && !t.InBalanced && !t.InDeep) cover = false;
+                if (!t.InClean && !t.InBalanced && !t.InDeep && !t.InGaming) cover = false;
                 if (!t.InDeep) deepIsAll = false;
             }
             Check(nested, "Clean is a subset of Balanced, which is a subset of Deep");
@@ -121,20 +123,27 @@ namespace LumenTests
             Check(deepIsAll, "Deep Trim contains every tweak");
 
             int build10 = 19045, build11 = 22621, build11New = 26100;
-            Equal(14, Catalog.PresetTweakIds("clean", build10).Count, "Clean has 14 tweaks");
-            Equal(14, Catalog.PresetTweakIds("clean", build11).Count, "Clean has 14 tweaks on Windows 11");
-            Equal(18, Catalog.PresetTweakIds("balanced", build10).Count, "Balanced has 18 applicable tweaks on Windows 10");
-            Equal(20, Catalog.PresetTweakIds("balanced", build11).Count, "Balanced has 20 applicable tweaks on Windows 11");
-            Equal(31, Catalog.PresetTweakIds("deep", build10).Count, "Deep has 31 applicable tweaks on Windows 10");
-            Equal(33, Catalog.PresetTweakIds("deep", build11).Count, "Deep has 33 applicable tweaks on Windows 11");
-            Equal(34, Catalog.PresetTweakIds("deep", build11New).Count, "Deep has 34 applicable tweaks on Windows 11 24H2+");
+            Equal(16, Catalog.PresetTweakIds("clean", build10).Count, "Clean has 16 tweaks");
+            Equal(16, Catalog.PresetTweakIds("clean", build11).Count, "Clean has 16 tweaks on Windows 11");
+            Equal(22, Catalog.PresetTweakIds("balanced", build10).Count, "Balanced has 22 applicable tweaks on Windows 10");
+            Equal(24, Catalog.PresetTweakIds("balanced", build11).Count, "Balanced has 24 applicable tweaks on Windows 11");
+            Equal(50, Catalog.PresetTweakIds("deep", build10).Count, "Deep has 50 applicable tweaks on Windows 10");
+            Equal(52, Catalog.PresetTweakIds("deep", build11).Count, "Deep has 52 applicable tweaks on Windows 11");
+            Equal(53, Catalog.PresetTweakIds("deep", build11New).Count, "Deep has 53 applicable tweaks on Windows 11 24H2+");
+            Equal(11, Catalog.PresetTweakIds("gaming", build10).Count, "Gaming has 11 applicable tweaks on Windows 10");
+            Equal(11, Catalog.PresetTweakIds("gaming", build11).Count, "Gaming has 11 applicable tweaks on Windows 11");
             Check(!Catalog.FindTweak("widgets").IsApplicable(build10), "Widgets tweak is Windows 11 only");
             Check(Catalog.FindTweak("widgets").IsApplicable(build11), "Widgets tweak applies on Windows 11");
             Check(!Catalog.FindTweak("copilot-policy").IsApplicable(build10), "Copilot tweak is Windows 11 only");
             Check(!Catalog.FindTweak("recall-policy").IsApplicable(build11), "Recall tweak requires Windows 11 24H2 or newer");
             Check(Catalog.FindTweak("recall-policy").IsApplicable(build11New), "Recall tweak applies on Windows 11 24H2+");
+            Check(!Catalog.FindTweak("hags").IsApplicable(19040), "GPU scheduling tweak requires Windows 10 2004 or newer");
+            Check(Catalog.FindTweak("hags").IsApplicable(build10), "GPU scheduling tweak applies on Windows 10 22H2");
             Equal("Balanced", Catalog.PresetLabel("balanced"), "Preset labels");
+            Equal("Gaming", Catalog.PresetLabel("gaming"), "Gaming preset label");
             Equal("Custom", Catalog.PresetLabel("whatever"), "Unknown preset is Custom");
+            Equal("Gaming", Catalog.GroupLabel("gaming"), "Gaming group label");
+            Equal(3, Catalog.SectionsForGroup("gaming").Count, "Gaming group has three sections");
         }
 
         private static void TestCodec()
@@ -211,11 +220,50 @@ namespace LumenTests
                 bool threw = false;
                 try { mgr.Load(bad); } catch (InvalidDataException) { threw = true; }
                 Check(threw, "non-backup XML is rejected");
+
+                Check(!mgr.Delete(null), "delete handles a null session");
+                Check(mgr.Delete(l), "backup delete removes the file");
+                Check(!File.Exists(l.FilePath), "deleted backup file is gone");
+                Equal(0, mgr.LoadRecent(10).Count, "deleted backup no longer appears in history");
             }
             finally
             {
                 try { Directory.Delete(root, true); } catch { }
             }
+        }
+
+        private static void TestProfiles()
+        {
+            Console.WriteLine("[profiles]");
+            string xml = ProfileService.Export("gaming",
+                new string[] { "game-dvr", "telemetry-policy" },
+                new string[] { "Microsoft.BingNews", "Microsoft.Copilot" },
+                new string[] { "user-temp", "d3d-cache" });
+            ProfileData data = ProfileService.Import(xml);
+            Equal("gaming", data.Preset, "profile preset round-trip");
+            Equal(2, data.Tweaks.Count, "profile tweaks round-trip");
+            Equal(2, data.Apps.Count, "profile apps round-trip");
+            Equal(2, data.Cleanup.Count, "profile cleanup round-trip");
+            Check(data.Tweaks.Contains("game-dvr") && data.Tweaks.Contains("telemetry-policy"), "profile keeps selected tweaks");
+            Check(data.Apps.Contains("Microsoft.Copilot"), "profile keeps queued apps");
+            Check(data.Cleanup.Contains("d3d-cache"), "profile keeps cleanup targets");
+
+            string unknown = "<LumenProfile version=\"1\" preset=\"weird\"><Tweaks><Id id=\"not-a-tweak\"/><Id id=\"ceip\"/></Tweaks><Apps><Id id=\"No.Such.App\"/></Apps><Cleanup><Id id=\"no-such-target\"/><Id id=\"recycle-bin\"/></Cleanup></LumenProfile>";
+            ProfileData cleaned = ProfileService.Import(unknown);
+            Equal("custom", cleaned.Preset, "unknown preset falls back to Custom");
+            Equal(1, cleaned.Tweaks.Count, "unknown tweak ids are dropped");
+            Equal(0, cleaned.Apps.Count, "unknown app ids are dropped");
+            Equal("recycle-bin", cleaned.Cleanup[0], "known cleanup ids survive");
+
+            bool threw = false;
+            try { ProfileService.Import("<not-a-profile/>"); } catch (InvalidDataException) { threw = true; }
+            Check(threw, "non-profile XML is rejected");
+            threw = false;
+            try { ProfileService.Import("<LumenProfile><unclosed>"); } catch (InvalidDataException) { threw = true; }
+            Check(threw, "malformed profile XML is rejected");
+            threw = false;
+            try { ProfileService.Import(""); } catch (InvalidDataException) { threw = true; }
+            Check(threw, "empty profile is rejected");
         }
 
         private static void TestRealRegistryApplyAndRevert()
@@ -328,12 +376,14 @@ namespace LumenTests
         private static void TestCleanupScan()
         {
             Console.WriteLine("[cleanup scan]");
-            List<CleanupItemResult> scan = CleanupService.Scan(new string[] { "user-temp", "thumb-cache", "crash-dumps", "recycle-bin" });
-            Equal(4, scan.Count, "scan returns a result per target");
+            List<CleanupItemResult> scan = CleanupService.Scan(new string[] { "user-temp", "thumb-cache", "crash-dumps", "recycle-bin", "d3d-cache", "wer-reports", "do-cache", "update-cache" });
+            Equal(8, scan.Count, "scan returns a result per target");
             Check(scan.All(delegate(CleanupItemResult r) { return r.Ok; }), "read-only scan succeeds for all targets");
             Check(scan.All(delegate(CleanupItemResult r) { return r.Bytes >= 0; }), "scan sizes are non-negative");
-            Equal(5, CleanupService.Targets.Length, "five cleanup targets defined");
+            Equal(9, CleanupService.Targets.Length, "nine cleanup targets defined");
+            Equal(7, CleanupService.Targets.Count(delegate(CleanupTarget t) { return t.DefaultSelected; }), "seven cleanup targets are selected by default");
             Equal(false, CleanupService.FindTarget("recycle-bin").DefaultSelected, "Recycle Bin is not selected by default");
+            Equal(false, CleanupService.FindTarget("update-cache").DefaultSelected, "Windows Update cache is not selected by default");
         }
 
         private static void TestAppScript()
@@ -381,6 +431,23 @@ namespace LumenTests
             Check(installed.Count > 0, "installed package names detected (" + installed.Count + ")");
             bool foundAnyCatalogApp = Catalog.Apps.Any(delegate(AppDef a) { return a.Packages.Any(delegate(string p) { return installed.Contains(p); }); });
             Console.WriteLine("    catalog apps detected on this PC: " + (foundAnyCatalogApp ? "yes" : "no"));
+        }
+
+        private static void TestInspectors()
+        {
+            Console.WriteLine("[system inspectors]");
+            List<StartupEntry> startup = StartupInspector.Read();
+            Check(startup != null, "startup inspector returns a list (" + startup.Count + " entries)");
+            List<AdapterInfo> adapters = NetworkInspector.Snapshot();
+            Check(adapters != null, "network inspector returns a list (" + adapters.Count + " adapters)");
+            foreach (AdapterInfo a in adapters)
+            {
+                Check(!string.IsNullOrEmpty(a.Address), "adapter reports an IPv4 address (" + a.Name + ": " + a.Address + ")");
+            }
+            bool pending = SystemState.PendingReboot();
+            Console.WriteLine("    restart pending on this PC: " + (pending ? "yes" : "no"));
+            string gpu = SystemState.ReadGpuName();
+            Check(!string.IsNullOrEmpty(gpu), "GPU name is readable (" + gpu + ")");
         }
 
         private static void TestMemoryOptimizer()

@@ -40,15 +40,47 @@ namespace Lumen
         public static readonly Color Text = Color.FromArgb(240, 244, 249);
         public static readonly Color TextSoft = Color.FromArgb(164, 179, 196);
         public static readonly Color TextMuted = Color.FromArgb(105, 122, 143);
-        public static readonly Color Accent = Color.FromArgb(95, 230, 192);
-        public static readonly Color AccentBright = Color.FromArgb(128, 240, 210);
-        public static readonly Color AccentInk = Color.FromArgb(4, 37, 30);
+        public static Color Accent = Color.FromArgb(95, 230, 192);
+        public static Color AccentBright = Color.FromArgb(128, 240, 210);
+        public static Color AccentInk = Color.FromArgb(4, 37, 30);
+        public static string AccentKey = "mint";
+        public static readonly string[] AccentKeys = new string[] { "mint", "sky", "violet", "amber", "rose", "lime" };
+        public static readonly string[] AccentNames = new string[] { "Mint", "Sky", "Violet", "Amber", "Rose", "Lime" };
         public static readonly Color Blue = Color.FromArgb(122, 162, 255);
         public static readonly Color Amber = Color.FromArgb(255, 190, 106);
         public static readonly Color Violet = Color.FromArgb(184, 158, 255);
         public static readonly Color Rose = Color.FromArgb(255, 132, 158);
         public static readonly Color Red = Color.FromArgb(240, 96, 106);
         public static readonly Color Green = Color.FromArgb(95, 230, 170);
+
+        public static Color AccentColorFor(string key)
+        {
+            if (key == "sky") return Color.FromArgb(122, 162, 255);
+            if (key == "violet") return Color.FromArgb(184, 158, 255);
+            if (key == "amber") return Color.FromArgb(255, 190, 106);
+            if (key == "rose") return Color.FromArgb(255, 132, 158);
+            if (key == "lime") return Color.FromArgb(170, 235, 110);
+            return Color.FromArgb(95, 230, 192);
+        }
+
+        public static string NormalizeAccent(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return "mint";
+            for (int i = 0; i < AccentKeys.Length; i++) if (AccentKeys[i] == key) return key;
+            return "mint";
+        }
+
+        public static void SetAccent(string key)
+        {
+            key = NormalizeAccent(key);
+            AccentKey = key;
+            if (key == "sky") { Accent = Color.FromArgb(122, 162, 255); AccentBright = Color.FromArgb(150, 185, 255); AccentInk = Color.FromArgb(8, 20, 48); }
+            else if (key == "violet") { Accent = Color.FromArgb(184, 158, 255); AccentBright = Color.FromArgb(204, 184, 255); AccentInk = Color.FromArgb(24, 12, 52); }
+            else if (key == "amber") { Accent = Color.FromArgb(255, 190, 106); AccentBright = Color.FromArgb(255, 208, 146); AccentInk = Color.FromArgb(44, 26, 4); }
+            else if (key == "rose") { Accent = Color.FromArgb(255, 132, 158); AccentBright = Color.FromArgb(255, 164, 184); AccentInk = Color.FromArgb(48, 10, 24); }
+            else if (key == "lime") { Accent = Color.FromArgb(170, 235, 110); AccentBright = Color.FromArgb(192, 245, 140); AccentInk = Color.FromArgb(22, 40, 6); }
+            else { Accent = Color.FromArgb(95, 230, 192); AccentBright = Color.FromArgb(128, 240, 210); AccentInk = Color.FromArgb(4, 37, 30); }
+        }
 
         private static readonly StringFormat Typographic;
         private static readonly Dictionary<string, Font> Fonts = new Dictionary<string, Font>();
@@ -504,7 +536,7 @@ namespace Lumen
             {
                 GraphicsState st = g.Save();
                 g.SetClip(clip, CombineMode.Intersect);
-                using (LinearGradientBrush bg = new LinearGradientBrush(r, Color.FromArgb(108, 240, 206), Color.FromArgb(74, 134, 255), 55f))
+                using (LinearGradientBrush bg = new LinearGradientBrush(r, AccentBright, Mix(Accent, Color.FromArgb(74, 134, 255), 0.6f), 55f))
                 {
                     g.FillRectangle(bg, r);
                 }
@@ -768,6 +800,43 @@ namespace Lumen
                         g.DrawLine(p, 7.8f, 12.3f, 12.2f, 12.3f);
                         g.DrawLine(p, 7.8f, 14.8f, 10.4f, 14.8f);
                         break;
+                    case "gamepad":
+                        using (GraphicsPath path = Ui.RoundPath(2.0f, 6.2f, 16.0f, 8.4f, 4.0f)) g.DrawPath(p, path);
+                        g.DrawLine(p, 4.8f, 10.4f, 7.8f, 10.4f);
+                        g.DrawLine(p, 6.3f, 8.9f, 6.3f, 11.9f);
+                        using (SolidBrush b = new SolidBrush(color))
+                        {
+                            g.FillEllipse(b, 12.0f, 8.9f, 2.1f, 2.1f);
+                            g.FillEllipse(b, 14.1f, 10.9f, 2.1f, 2.1f);
+                        }
+                        break;
+                    case "sparkle":
+                        using (GraphicsPath path = new GraphicsPath())
+                        using (SolidBrush b = new SolidBrush(color))
+                        {
+                            path.AddBezier(9.2f, 2.4f, 9.8f, 7.6f, 11.4f, 9.4f, 16.6f, 9.9f);
+                            path.AddBezier(16.6f, 9.9f, 11.4f, 10.5f, 9.9f, 12.2f, 9.2f, 17.6f);
+                            path.AddBezier(9.2f, 17.6f, 8.5f, 12.2f, 7.0f, 10.5f, 1.8f, 9.9f);
+                            path.AddBezier(1.8f, 9.9f, 7.0f, 9.4f, 8.6f, 7.6f, 9.2f, 2.4f);
+                            path.CloseFigure();
+                            g.FillPath(b, path);
+                        }
+                        using (Pen thin = new Pen(color, 1.4f))
+                        {
+                            thin.StartCap = LineCap.Round; thin.EndCap = LineCap.Round;
+                            g.DrawLine(thin, 16.2f, 3.0f, 16.2f, 6.4f);
+                            g.DrawLine(thin, 14.5f, 4.7f, 17.9f, 4.7f);
+                        }
+                        break;
+                    case "search":
+                        g.DrawEllipse(p, 3.2f, 3.2f, 10.4f, 10.4f);
+                        g.DrawLine(p, 12.4f, 12.4f, 17.0f, 17.0f);
+                        break;
+                    case "wifi":
+                        g.DrawArc(p, 1.8f, 2.8f, 16.4f, 16.4f, 225f, 90f);
+                        g.DrawArc(p, 4.8f, 5.8f, 10.4f, 10.4f, 225f, 90f);
+                        using (SolidBrush b = new SolidBrush(color)) g.FillEllipse(b, 8.3f, 13.9f, 3.4f, 3.4f);
+                        break;
                 }
             }
             g.Restore(st);
@@ -848,6 +917,8 @@ namespace Lumen
         protected virtual void OnResetAnimation() { }
         protected virtual bool OnAnimationTick() { return false; }
         protected virtual bool WantsAmbient { get { return false; } }
+        protected virtual bool OnPageKeyPress(KeyPressEventArgs e) { return false; }
+        protected virtual bool OnPageKeyDown(KeyEventArgs e) { return false; }
 
         protected void Register(string id, RectangleF rect, Action click)
         {
@@ -1185,6 +1256,22 @@ namespace Lumen
             Invalidate();
         }
 
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (!e.Handled && OnPageKeyDown(e))
+            {
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+            }
+        }
+
+        protected override void OnKeyPress(KeyPressEventArgs e)
+        {
+            base.OnKeyPress(e);
+            if (OnPageKeyPress(e)) e.Handled = true;
+        }
+
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
@@ -1220,6 +1307,8 @@ namespace Lumen
         public int PrivacyTotal;
         public int PerformanceSelected;
         public int PerformanceTotal;
+        public int GamingSelected;
+        public int GamingTotal;
         public bool HasPendingBackup;
     }
 
@@ -1238,6 +1327,7 @@ namespace Lumen
             new NavItem { Key = "system", Label = "Status", Icon = "activity" },
             new NavItem { Key = "privacy", Label = "Privacy", Icon = "privacy" },
             new NavItem { Key = "performance", Label = "Performance", Icon = "performance" },
+            new NavItem { Key = "gaming", Label = "Gaming", Icon = "gamepad" },
             new NavItem { Key = "apps", Label = "Apps", Icon = "apps" },
             new NavItem { Key = "cleanup", Label = "Cleanup", Icon = "cleanup" },
             new NavItem { Key = "tools", Label = "Tools", Icon = "tools" },
@@ -1347,8 +1437,8 @@ namespace Lumen
             Ui.Label(g, "WORKSPACE", Ui.F(FontKind.Semi, 9.5f), Ui.TextMuted, 24f, 19f);
 
             float pillY = ItemTop + _indicator * (ItemH + ItemGap);
-            Ui.FillRound(g, ItemX, pillY, ItemW, ItemH, 11f, Color.FromArgb(27, 95, 230, 192));
-            Ui.StrokeRound(g, ItemX, pillY, ItemW, ItemH, 11f, Color.FromArgb(38, 95, 230, 192), 1f);
+            Ui.FillRound(g, ItemX, pillY, ItemW, ItemH, 11f, Ui.A(Ui.Accent, 27));
+            Ui.StrokeRound(g, ItemX, pillY, ItemW, ItemH, 11f, Ui.A(Ui.Accent, 38), 1f);
             Ui.FillRound(g, ItemX + 1.5f, pillY + 11f, 3f, ItemH - 22f, 1.5f, Ui.Accent);
 
             for (int i = 0; i < Items.Length; i++)
@@ -1371,12 +1461,17 @@ namespace Lumen
                 if (Items[i].Key == "privacy" && _state.PrivacyTotal > 0)
                 {
                     badge = _state.PrivacySelected + "/" + _state.PrivacyTotal;
-                    if (selected) { badgeBg = Color.FromArgb(38, 95, 230, 192); badgeFg = Ui.Accent; }
+                    if (selected) { badgeBg = Ui.A(Ui.Accent, 38); badgeFg = Ui.Accent; }
                 }
                 else if (Items[i].Key == "performance" && _state.PerformanceTotal > 0)
                 {
                     badge = _state.PerformanceSelected + "/" + _state.PerformanceTotal;
-                    if (selected) { badgeBg = Color.FromArgb(38, 95, 230, 192); badgeFg = Ui.Accent; }
+                    if (selected) { badgeBg = Ui.A(Ui.Accent, 38); badgeFg = Ui.Accent; }
+                }
+                else if (Items[i].Key == "gaming" && _state.GamingTotal > 0)
+                {
+                    badge = _state.GamingSelected + "/" + _state.GamingTotal;
+                    if (selected) { badgeBg = Ui.A(Ui.Accent, 38); badgeFg = Ui.Accent; }
                 }
                 else if (Items[i].Key == "apps" && _state.SelectedApps > 0)
                 {
@@ -1415,7 +1510,7 @@ namespace Lumen
                 Icons.Draw(g, "apps", new RectangleF(cardX + cardW - 30f, cardY + 10f, 16f, 16f), Ui.TextMuted);
             }
 
-            Ui.Label(g, "Lumen 1.0  ·  Local only", Ui.F(FontKind.Regular, 9.5f), Ui.TextMuted, 24f, h - 24f);
+            Ui.Label(g, "Lumen " + AppPaths.Version + "  ·  Local only", Ui.F(FontKind.Regular, 9.5f), Ui.TextMuted, 24f, h - 24f);
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
@@ -1518,7 +1613,13 @@ namespace Lumen
             x += Ui.TW(g, "Lumen", brand) + 4.5f;
             Font brand2 = Ui.F(FontKind.Regular, 13f);
             Ui.TextLeftMiddle(g, "Debloat", brand2, Ui.TextSoft, x, 23f);
-            x += Ui.TW(g, "Debloat", brand2) + 15f;
+            x += Ui.TW(g, "Debloat", brand2) + 9f;
+            Font verFont = Ui.F(FontKind.Semi, 9.5f);
+            string verText = "v" + AppPaths.Version;
+            float verW = Ui.TW(g, verText, verFont) + 14f;
+            Ui.FillRound(g, x, 14f, verW, 18f, 9f, Ui.A(Ui.Accent, 26));
+            Ui.TextCenter(g, verText, verFont, Ui.Accent, x + verW / 2f, 22.6f);
+            x += verW + 10f;
             if (!string.IsNullOrEmpty(_subtitle))
             {
                 using (Pen line = new Pen(Color.FromArgb(44, 58, 78), 1f)) g.DrawLine(line, x, 15f, x, 31f);

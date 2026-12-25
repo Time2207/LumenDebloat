@@ -136,24 +136,25 @@ namespace Lumen
         {
             new PresetInfo { Key = "clean", Title = "Clean Start", Description = "Privacy essentials and a lighter Explorer. A safe baseline with almost no trade-offs.", Recommended = false },
             new PresetInfo { Key = "balanced", Title = "Balanced", Description = "Adds scheduler tuning, background-app limits, taskbar decluttering and High Performance power.", Recommended = true },
-            new PresetInfo { Key = "deep", Title = "Deep Trim", Description = "Everything, including legacy services, location off, error reporting off and mouse acceleration tuning.", Recommended = false }
+            new PresetInfo { Key = "deep", Title = "Deep Trim", Description = "Everything, including legacy services, location off, error reporting off and mouse acceleration tuning.", Recommended = false },
+            new PresetInfo { Key = "gaming", Title = "Gaming", Description = "Game Mode on, background capture off, GPU scheduling and the High Performance power plan.", Recommended = false }
         };
 
         private const float HeroH = 214f;
-        private const float PresetH = 136f;
-        private const float CardH = 226f;
+        private const float PresetH = 124f;
+        private const float CardH = 268f;
         private RectangleF _heroRect;
         private RectangleF _heroApplyRect;
         private RectangleF _heroCustomizeRect;
-        private readonly RectangleF[] _presetRects = new RectangleF[3];
+        private readonly RectangleF[] _presetRects = new RectangleF[4];
         private float _presetLabelY;
         private float _planLabelY;
         private RectangleF _planRect;
         private RectangleF _pcRect;
         private float _gaugeShown = -1f;
         private float _countShown;
-        private readonly float[] _planShown = new float[] { -1f, -1f, -1f };
-        private readonly float[] _presetShown = new float[] { 0f, 0f, 0f };
+        private readonly float[] _planShown = new float[] { -1f, -1f, -1f, -1f };
+        private readonly float[] _presetShown = new float[] { 0f, 0f, 0f, 0f };
         private bool _presetReady;
 
         public OverviewPage(MainForm host) : base(host) { }
@@ -165,13 +166,15 @@ namespace Lumen
 
         private float[] PlanRatios()
         {
-            float[] r = new float[3];
+            float[] r = new float[4];
             int pt = Host.TweaksApplicableInGroup("privacy");
             int pf = Host.TweaksApplicableInGroup("performance");
+            int pg = Host.TweaksApplicableInGroup("gaming");
             r[0] = pt > 0 ? (float)Host.TweaksSelectedInGroup("privacy") / pt : 0f;
             r[1] = pf > 0 ? (float)Host.TweaksSelectedInGroup("performance") / pf : 0f;
-            r[2] = Catalog.Apps.Count > 0 ? (float)Host.SelectedAppsCount / Catalog.Apps.Count : 0f;
-            for (int i = 0; i < 3; i++)
+            r[2] = pg > 0 ? (float)Host.TweaksSelectedInGroup("gaming") / pg : 0f;
+            r[3] = Catalog.Apps.Count > 0 ? (float)Host.SelectedAppsCount / Catalog.Apps.Count : 0f;
+            for (int i = 0; i < 4; i++)
             {
                 if (r[i] < 0f) r[i] = 0f;
                 if (r[i] > 1f) r[i] = 1f;
@@ -191,10 +194,10 @@ namespace Lumen
                 _countShown = sel;
             }
             float[] ratios = PlanRatios();
-            for (int i = 0; i < 3; i++) if (_planShown[i] < 0f) _planShown[i] = ratios[i];
+            for (int i = 0; i < 4; i++) if (_planShown[i] < 0f) _planShown[i] = ratios[i];
             if (!_presetReady)
             {
-                for (int i = 0; i < 3; i++) _presetShown[i] = Host.Preset == Presets[i].Key ? 1f : 0f;
+                for (int i = 0; i < 4; i++) _presetShown[i] = Host.Preset == Presets[i].Key ? 1f : 0f;
                 _presetReady = true;
             }
             if (Visible) StartAnimation();
@@ -216,7 +219,7 @@ namespace Lumen
                 if (Math.Abs(sel - _countShown) < 0.02f) _countShown = sel;
             }
             float[] ratios = PlanRatios();
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < 4; i++)
             {
                 if (_planShown[i] < 0f) _planShown[i] = ratios[i];
                 if (Math.Abs(ratios[i] - _planShown[i]) > 0.0005f)
@@ -225,7 +228,7 @@ namespace Lumen
                     if (Math.Abs(ratios[i] - _planShown[i]) < 0.0008f) _planShown[i] = ratios[i];
                 }
             }
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < 4; i++)
             {
                 bool selected = Host.Preset == Presets[i].Key;
                 if (selected)
@@ -254,17 +257,20 @@ namespace Lumen
             _presetLabelY = y;
             y += 20f;
             float gap = 14f;
-            float cardW = (cw - gap * 2f) / 3f;
-            for (int i = 0; i < 3; i++)
+            float rowGap = 12f;
+            float cardW = (cw - gap) / 2f;
+            for (int i = 0; i < 4; i++)
             {
-                _presetRects[i] = new RectangleF(MarginX + i * (cardW + gap), y, cardW, PresetH);
+                int col = i % 2;
+                int row = i / 2;
+                _presetRects[i] = new RectangleF(MarginX + col * (cardW + gap), y + row * (PresetH + rowGap), cardW, PresetH);
                 PresetInfo info = Presets[i];
                 Register("preset:" + info.Key, _presetRects[i], delegate { Host.ApplyPreset(info.Key); });
             }
-            y += PresetH + 18f;
+            y += PresetH * 2f + rowGap + 18f;
             _planLabelY = y;
             y += 20f;
-            float planW = (float)Math.Round((cw - 14f) * 0.575f);
+            float planW = (float)Math.Round((cw - 14f) * 0.61f);
             float pcW = cw - 14f - planW;
             _planRect = new RectangleF(MarginX, y, planW, CardH);
             _pcRect = new RectangleF(MarginX + planW + 14f, y, pcW, CardH);
@@ -279,7 +285,7 @@ namespace Lumen
         private void PaintHero(Graphics g)
         {
             RectangleF r = _heroRect;
-            Ui.FillRoundGradient(g, r, 18f, Color.FromArgb(17, 43, 38), Color.FromArgb(15, 24, 40));
+            Ui.FillRoundGradient(g, r, 18f, Ui.Mix(Ui.Card, Ui.Accent, 0.16f), Color.FromArgb(15, 24, 40));
             float t = AmbientTime;
             float driftX = (float)Math.Sin(t * 0.55f) * 16f;
             float driftY = (float)Math.Cos(t * 0.42f) * 9f;
@@ -287,7 +293,7 @@ namespace Lumen
             {
                 GraphicsState st = g.Save();
                 g.SetClip(clip, CombineMode.Intersect);
-                using (SolidBrush glow1 = new SolidBrush(Color.FromArgb(20, 95, 230, 192))) g.FillEllipse(glow1, r.Right - 270f + driftX, r.Y - 110f + driftY, 380f, 380f);
+                using (SolidBrush glow1 = new SolidBrush(Ui.A(Ui.Accent, 20))) g.FillEllipse(glow1, r.Right - 270f + driftX, r.Y - 110f + driftY, 380f, 380f);
                 using (SolidBrush glow2 = new SolidBrush(Color.FromArgb(18, 122, 162, 255))) g.FillEllipse(glow2, r.Right - 150f - driftX * 0.7f, r.Bottom - 160f + (float)Math.Sin(t * 0.5f) * 10f, 320f, 320f);
                 using (SolidBrush glow3 = new SolidBrush(Color.FromArgb(12, 255, 255, 255))) g.FillEllipse(glow3, r.X + r.Width * 0.32f + (float)Math.Cos(t * 0.33f) * 22f, r.Y - 150f, 320f, 220f);
                 for (int i = 0; i < 16; i++)
@@ -392,7 +398,7 @@ namespace Lumen
             Font df = Ui.F(FontKind.Regular, 11.1f);
             Font recF = Ui.F(FontKind.Semi, 9.3f);
 
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < 4; i++)
             {
                 PresetInfo info = Presets[i];
                 RectangleF r = _presetRects[i];
@@ -403,10 +409,10 @@ namespace Lumen
                 Ui.FillRound(g, r, 14f, fill);
                 Ui.StrokeRound(g, r, 14f, selected ? Ui.A(Ui.Accent, 150) : (hover ? Ui.BorderStrong : Ui.Border), selected ? 1.4f : 1f);
 
-                Ui.Label(g, info.Title, tf, Ui.Text, r.X + 18f, r.Y + 14f);
+                Ui.Label(g, info.Title, tf, Ui.Text, r.X + 18f, r.Y + 12f);
 
                 float ccx = r.Right - 18f - 11f;
-                float ccy = r.Y + 26f;
+                float ccy = r.Y + 24f;
                 if (selected)
                 {
                     float pop = _presetShown[i];
@@ -434,7 +440,7 @@ namespace Lumen
 
                 int count = Catalog.PresetTweakIds(info.Key, Host.Os.Build).Count;
                 string ct = count + " tweaks";
-                Ui.Label(g, ct, mf, selected ? Ui.TextSoft : Ui.TextMuted, r.X + 18f, r.Y + 41f);
+                Ui.Label(g, ct, mf, selected ? Ui.TextSoft : Ui.TextMuted, r.X + 18f, r.Y + 37f);
                 if (info.Recommended)
                 {
                     float rx = r.X + 18f + Ui.TW(g, ct, mf) + 9f;
@@ -442,12 +448,12 @@ namespace Lumen
                     float rw = Ui.PillWidth(g, rt, recF, 8f);
                     if (rx + rw < r.Right - 44f)
                     {
-                        Ui.Pill(g, rt, recF, rx, r.Y + 38f, Ui.A(Ui.Accent, 18), Ui.Accent, 20f, 8f);
+                        Ui.Pill(g, rt, recF, rx, r.Y + 34f, Ui.A(Ui.Accent, 18), Ui.Accent, 20f, 8f);
                     }
                 }
 
                 Ui.DrawWrapped(g, info.Description, df, selected ? Ui.TextSoft : Color.FromArgb(140, 155, 173),
-                    r.X + 18f, r.Y + 66f, r.Width - 36f, 15.4f, 4);
+                    r.X + 18f, r.Y + 59f, r.Width - 36f, 15.2f, 3);
             }
         }
 
@@ -469,8 +475,8 @@ namespace Lumen
             float ppw = Ui.PillWidth(g, presetText, ppf, 9f);
             Ui.Pill(g, presetText, ppf, r.Right - 20f - ppw, r.Y + 14f, Ui.A(presetColor, 20), presetColor, 22f, 9f);
 
-            float rowY = r.Y + 48f;
-            float rowH = 42f;
+            float rowY = r.Y + 46f;
+            float rowH = 40f;
             float trackW = 96f;
             float trackX = r.Right - 20f - trackW;
 
@@ -478,17 +484,21 @@ namespace Lumen
             float pr0 = _planShown[0] < 0f ? live[0] : _planShown[0];
             float pr1 = _planShown[1] < 0f ? live[1] : _planShown[1];
             float pr2 = _planShown[2] < 0f ? live[2] : _planShown[2];
+            float pr3 = _planShown[3] < 0f ? live[3] : _planShown[3];
             PaintPlanRow(g, r, rowY, rowH, "privacy", Ui.Blue, "Privacy & telemetry",
                 Host.TweaksSelectedInGroup("privacy") + " of " + Host.TweaksApplicableInGroup("privacy") + " tweaks selected",
                 pr0, trackX, trackW);
             PaintPlanRow(g, r, rowY + rowH, rowH, "performance", Ui.Amber, "Performance & responsiveness",
                 Host.TweaksSelectedInGroup("performance") + " of " + Host.TweaksApplicableInGroup("performance") + " tweaks selected",
                 pr1, trackX, trackW);
+            PaintPlanRow(g, r, rowY + rowH * 2f, rowH, "gamepad", Ui.Rose, "Gaming & latency",
+                Host.TweaksSelectedInGroup("gaming") + " of " + Host.TweaksApplicableInGroup("gaming") + " tweaks selected",
+                pr2, trackX, trackW);
             int appSel = Host.SelectedAppsCount;
             string appSub = appSel == 0 ? "No apps queued" : (appSel == 1 ? "1 app queued for removal" : appSel + " apps queued for removal");
-            PaintPlanRow(g, r, rowY + rowH * 2f, rowH, "apps", Ui.Violet, "App removal", appSub, pr2, trackX, trackW);
+            PaintPlanRow(g, r, rowY + rowH * 3f, rowH, "apps", Ui.Violet, "App removal", appSub, pr3, trackX, trackW);
 
-            using (Pen line = new Pen(Color.FromArgb(24, 36, 52), 1f)) g.DrawLine(line, r.X + 20f, r.Y + 178f, r.Right - 20f, r.Y + 178f);
+            using (Pen line = new Pen(Color.FromArgb(24, 36, 52), 1f)) g.DrawLine(line, r.X + 20f, r.Y + 212f, r.Right - 20f, r.Y + 212f);
 
             string[] items = new string[] { "Local backup first", "One-click undo", "No account needed" };
             Font af = Ui.F(FontKind.Regular, 10.2f);
@@ -500,7 +510,7 @@ namespace Lumen
             if (gap < 6f) gap = 6f;
             if (gap > 26f) gap = 26f;
             float ax = r.X + 20f;
-            float acy = r.Y + 198f;
+            float acy = r.Y + 236f;
             for (int i = 0; i < items.Length; i++)
             {
                 Icons.Draw(g, "check", new RectangleF(ax, acy - 6.5f, 13f, 13f), Ui.Accent);
@@ -606,32 +616,152 @@ namespace Lumen
         private readonly Dictionary<string, int> _animDelay = new Dictionary<string, int>();
         private RectangleF _introRect;
         private RectangleF _groupAllRect;
+        private RectangleF _searchRect;
+        private RectangleF _searchClearRect;
         private float _footerY;
+        private string _query = "";
+        private bool _searchFocused;
+        private int _shownCount;
+        private int _matchCount;
 
         public TweakPage(MainForm host, string group) : base(host)
         {
             _group = group;
-            _accent = group == "privacy" ? Ui.Blue : Ui.Amber;
+            _accent = group == "privacy" ? Ui.Blue : (group == "gaming" ? Ui.Rose : Ui.Amber);
         }
 
         protected override string PageTitle
         {
-            get { return _group == "privacy" ? "Privacy & telemetry" : "Performance & responsiveness"; }
+            get
+            {
+                if (_group == "privacy") return "Privacy & telemetry";
+                if (_group == "gaming") return "Gaming & latency";
+                return "Performance & responsiveness";
+            }
         }
 
         protected override string PageSubtitle
         {
-            get { return _group == "privacy" ? "Cut off telemetry, personalization and background data collection." : "Reduce background work and shell delays without breaking Windows."; }
+            get
+            {
+                if (_group == "privacy") return "Cut off telemetry, personalization and background data collection.";
+                if (_group == "gaming") return "Tune scheduling, graphics and capture settings for smoother gameplay.";
+                return "Reduce background work and shell delays without breaking Windows.";
+            }
         }
 
         private string IntroText
         {
             get
             {
-                return _group == "privacy"
-                    ? "Recommended tweaks are safe for most people. Optional and Advanced ones are clearly marked, and everything is backed up first."
-                    : "Tweaks that need a newer Windows build stay greyed out and are skipped automatically. Everything can be undone from Backup & restore.";
+                if (_group == "privacy")
+                    return "Recommended tweaks are safe for most people. Optional and Advanced ones are clearly marked, and everything is backed up first.";
+                if (_group == "gaming")
+                    return "Game Mode and GPU scheduling help most PCs; Game DVR, Xbox services and capture tips are optional and fully reversible.";
+                return "Tweaks that need a newer Windows build stay greyed out and are skipped automatically. Everything can be undone from Backup & restore.";
             }
+        }
+
+        protected override bool WantsAmbient
+        {
+            get { return _searchFocused; }
+        }
+
+        private bool MatchesQuery(TweakDef t)
+        {
+            if (string.IsNullOrEmpty(_query)) return true;
+            if (t.Title.IndexOf(_query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (t.Description.IndexOf(_query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (t.Id.IndexOf(_query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (t.Section.IndexOf(_query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return false;
+        }
+
+        private void FocusSearch()
+        {
+            if (!_searchFocused)
+            {
+                _searchFocused = true;
+                LayoutDirty = true;
+                Invalidate();
+                StartAnimation();
+            }
+        }
+
+        private void UnfocusSearch()
+        {
+            if (_searchFocused)
+            {
+                _searchFocused = false;
+                LayoutDirty = true;
+                Invalidate();
+            }
+        }
+
+        private void OnQueryChanged()
+        {
+            Scroll = 0f;
+            LayoutDirty = true;
+            Invalidate();
+            if (_searchFocused) StartAnimation();
+        }
+
+        protected override bool OnPageKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.F && e.Control)
+            {
+                FocusSearch();
+                return true;
+            }
+            if (!_searchFocused) return false;
+            if (e.KeyCode == Keys.Escape)
+            {
+                if (_query.Length > 0)
+                {
+                    _query = "";
+                    OnQueryChanged();
+                }
+                else
+                {
+                    UnfocusSearch();
+                }
+                return true;
+            }
+            if (e.KeyCode == Keys.Enter)
+            {
+                UnfocusSearch();
+                return true;
+            }
+            if (e.KeyCode == Keys.Back)
+            {
+                if (_query.Length > 0)
+                {
+                    _query = _query.Substring(0, _query.Length - 1);
+                    OnQueryChanged();
+                }
+                return true;
+            }
+            if (e.KeyCode == Keys.Left || e.KeyCode == Keys.Right || e.KeyCode == Keys.Home || e.KeyCode == Keys.End || e.KeyCode == Keys.Delete)
+            {
+                return true;
+            }
+            return false;
+        }
+
+        protected override bool OnPageKeyPress(KeyPressEventArgs e)
+        {
+            if (!_searchFocused) return false;
+            char c = e.KeyChar;
+            if (c >= ' ' && c != (char)127)
+            {
+                if (_query.Length < 64)
+                {
+                    _query += c;
+                    OnQueryChanged();
+                }
+                return true;
+            }
+            return false;
         }
 
         private float AnimProgress(string id)
@@ -661,16 +791,13 @@ namespace Lumen
             bool target = !allOn;
             List<string> ids = new List<string>();
             Dictionary<string, float> from = new Dictionary<string, float>();
-            foreach (SectionLayout sl in _sections)
+            foreach (TweakDef t in Catalog.Tweaks)
             {
-                foreach (RowLayout rl in sl.Rows)
+                if (t.Group != _group || !t.IsApplicable(Host.Os.Build)) continue;
+                if (Host.IsTweakSelected(t.Id) != target)
                 {
-                    if (!rl.Applicable) continue;
-                    if (Host.IsTweakSelected(rl.Tweak.Id) != target)
-                    {
-                        ids.Add(rl.Tweak.Id);
-                        from[rl.Tweak.Id] = AnimProgress(rl.Tweak.Id);
-                    }
+                    ids.Add(t.Id);
+                    from[t.Id] = AnimProgress(t.Id);
                 }
             }
             Host.SetTweaksInGroup(_group, target);
@@ -746,37 +873,106 @@ namespace Lumen
             _groupAllRect = new RectangleF(w - MarginX - 174f - 10f - 104f, 25f, 104f, 40f);
             RegisterHeader("header:groupall", _groupAllRect, delegate { ToggleGroupAll(); });
             float y = 6f;
-            _introRect = new RectangleF(MarginX, y, ContentW, 44f);
-            y = _introRect.Bottom + 24f;
+            _searchRect = new RectangleF(MarginX, y, 320f, 38f);
+            _searchClearRect = new RectangleF(_searchRect.Right - 32f, _searchRect.Y + 5f, 28f, 28f);
+            Register("search:box", _searchRect, delegate { FocusSearch(); });
+            if (_query.Length > 0) Register("search:clear", _searchClearRect, delegate { _query = ""; OnQueryChanged(); FocusSearch(); });
+            y = _searchRect.Bottom + 12f;
 
+            _introRect = new RectangleF(MarginX, y, ContentW, 44f);
+            y = _introRect.Bottom + 22f;
+
+            _shownCount = 0;
+            _matchCount = 0;
             foreach (string section in Catalog.SectionsForGroup(_group))
             {
                 SectionLayout sl = new SectionLayout();
                 sl.Title = section;
                 sl.HeaderY = y;
-                y += 26f;
+                bool any = false;
+                float rowY = y + 26f;
                 foreach (TweakDef t in Catalog.Tweaks)
                 {
                     if (t.Group != _group || t.Section != section) continue;
+                    _shownCount++;
+                    if (!MatchesQuery(t)) continue;
+                    _matchCount++;
                     bool applicable = t.IsApplicable(Host.Os.Build);
                     RowLayout rl = new RowLayout();
                     rl.Tweak = t;
                     rl.Applicable = applicable;
-                    rl.Rect = new RectangleF(MarginX, y, ContentW, 80f);
+                    rl.Rect = new RectangleF(MarginX, rowY, ContentW, 80f);
                     sl.Rows.Add(rl);
                     if (applicable)
                     {
                         TweakDef captured = t;
                         Register("row:" + t.Id, rl.Rect, delegate { OnRowClick(captured); });
                     }
-                    y += 80f + 10f;
+                    rowY += 80f + 10f;
+                    any = true;
                 }
-                y -= 10f;
-                y += 22f;
+                if (!any) continue;
+                y = rowY - 10f + 22f;
                 _sections.Add(sl);
             }
             _footerY = y;
             ContentHeight = _footerY + 62f;
+        }
+
+        private void PaintSearch(Graphics g)
+        {
+            RectangleF r = _searchRect;
+            Ui.FillRound(g, r, 11f, _searchFocused ? Ui.Mix(Ui.CardDeep, _accent, 0.05f) : Ui.CardDeep);
+            Ui.StrokeRound(g, r, 11f, _searchFocused ? Ui.A(_accent, 170) : Ui.Border, _searchFocused ? 1.3f : 1f);
+            Icons.Draw(g, "search", new RectangleF(r.X + 13f, r.Y + 11f, 16f, 16f), _searchFocused ? _accent : Ui.TextMuted);
+            Font qf = Ui.F(FontKind.Regular, 11.8f);
+            float tx = r.X + 38f;
+            float maxW = (_query.Length > 0 ? _searchClearRect.X : r.Right) - 10f - tx;
+            if (_query.Length == 0)
+            {
+                Ui.TextLeftMiddle(g, "Search tweaks", qf, Ui.TextMuted, tx, r.Y + r.Height / 2f);
+            }
+            else
+            {
+                string shown = Ui.Ellipsize(g, _query, qf, maxW);
+                Ui.TextLeftMiddle(g, shown, qf, Ui.Text, tx, r.Y + r.Height / 2f);
+            }
+            if (_searchFocused)
+            {
+                bool caretOn = ((int)(AmbientTime * 1.9f) & 1) == 0;
+                if (caretOn)
+                {
+                    float cw = _query.Length > 0 ? Ui.TW(g, Ui.Ellipsize(g, _query, qf, maxW), qf) : 0f;
+                    float cx = tx + cw + 1.5f;
+                    if (cx > r.Right - 36f) cx = r.Right - 36f;
+                    using (Pen p = new Pen(Ui.Text, 1.3f)) g.DrawLine(p, cx, r.Y + 11f, cx, r.Bottom - 11f);
+                }
+            }
+            if (_query.Length > 0)
+            {
+                bool ch = IsHoverId("search:clear");
+                if (ch) Ui.FillCircle(g, _searchClearRect.X + 14f, _searchClearRect.Y + 14f, 11f, Color.FromArgb(26, 255, 255, 255));
+                Color cc = ch ? Ui.Text : Ui.TextMuted;
+                using (Pen p = new Pen(cc, 1.6f))
+                {
+                    p.StartCap = LineCap.Round; p.EndCap = LineCap.Round;
+                    float ccx = _searchClearRect.X + 14f, ccy = _searchClearRect.Y + 14f;
+                    g.DrawLine(p, ccx - 4f, ccy - 4f, ccx + 4f, ccy + 4f);
+                    g.DrawLine(p, ccx + 4f, ccy - 4f, ccx - 4f, ccy + 4f);
+                }
+            }
+            if (string.IsNullOrEmpty(_query))
+            {
+                string hint = "Ctrl+F";
+                Font hf = Ui.F(FontKind.Semi, 9.2f);
+                float hw = Ui.PillWidth(g, hint, hf, 8f);
+                Ui.Pill(g, hint, hf, r.Right - 12f - hw, r.Y + 10f, Color.FromArgb(14, 255, 255, 255), Ui.TextMuted, 19f, 8f);
+            }
+            if (_query.Length > 0)
+            {
+                string ct = _matchCount + (_matchCount == 1 ? " match" : " matches");
+                Ui.TextLeftMiddle(g, ct, Ui.F(FontKind.Regular, 10.6f), Ui.TextMuted, r.Right + 14f, r.Y + r.Height / 2f);
+            }
         }
 
         protected override void PaintHeader(Graphics g, float w)
@@ -790,6 +986,8 @@ namespace Lumen
 
         protected override void PaintBody(Graphics g, float w)
         {
+            PaintSearch(g);
+
             // intro strip
             Ui.FillRound(g, _introRect, 11f, Color.FromArgb(14, 21, 31));
             Ui.StrokeRound(g, _introRect, 11f, Color.FromArgb(24, 36, 51), 1f);
@@ -797,6 +995,17 @@ namespace Lumen
             float introMax = _introRect.Width - 42f - 16f;
             Ui.TextLeftMiddle(g, Ui.Ellipsize(g, IntroText, Ui.F(FontKind.Regular, 11.5f), introMax), Ui.F(FontKind.Regular, 11.5f), Ui.TextSoft,
                 _introRect.X + 42f, _introRect.Y + _introRect.Height / 2f);
+
+            if (_sections.Count == 0)
+            {
+                RectangleF empty = new RectangleF(MarginX, _introRect.Bottom + 22f, ContentW, 132f);
+                Ui.FillRound(g, empty, 13f, Ui.Card);
+                Ui.StrokeRound(g, empty, 13f, Ui.Border, 1f);
+                Icons.Draw(g, "search", new RectangleF(empty.X + empty.Width / 2f - 13f, empty.Y + 26f, 26f, 26f), Ui.TextMuted);
+                Ui.TextCenter(g, "No tweaks match “" + Ui.Ellipsize(g, _query, Ui.F(FontKind.Semi, 12.4f), 300f) + "”", Ui.F(FontKind.Semi, 12.4f), Ui.Text, empty.X + empty.Width / 2f, empty.Y + 74f);
+                Ui.TextCenter(g, "Try a different word, or clear the search to see every tweak.", Ui.F(FontKind.Regular, 10.8f), Ui.TextMuted, empty.X + empty.Width / 2f, empty.Y + 98f);
+                return;
+            }
 
             Font sectionFont = Ui.F(FontKind.Semi, 9.8f);
             Font titleFont = Ui.F(FontKind.Semi, 13.4f);
@@ -905,14 +1114,114 @@ namespace Lumen
         private RectangleF _refreshRect;
         private RectangleF _selectRect;
         private RectangleF _clearRect;
+        private RectangleF _searchRect;
+        private RectangleF _searchClearRect;
         private float _footerY;
         private float _spinAngle;
+        private string _query = "";
+        private bool _searchFocused;
 
         public AppsPage(MainForm host) : base(host) { }
 
         protected override string PageTitle { get { return "Apps"; } }
         protected override string PageSubtitle { get { return "Remove bundled apps that you never use. Reinstall them anytime from the Microsoft Store."; } }
-        protected override bool WantsAmbient { get { return Host.IsAppsScanning; } }
+        protected override bool WantsAmbient { get { return Host.IsAppsScanning || _searchFocused; } }
+
+        private bool MatchesQuery(AppDef a)
+        {
+            if (string.IsNullOrEmpty(_query)) return true;
+            if (a.Title.IndexOf(_query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (a.Description.IndexOf(_query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (a.Id.IndexOf(_query, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return false;
+        }
+
+        private void FocusSearch()
+        {
+            if (!_searchFocused)
+            {
+                _searchFocused = true;
+                LayoutDirty = true;
+                Invalidate();
+                StartAnimation();
+            }
+        }
+
+        private void UnfocusSearch()
+        {
+            if (_searchFocused)
+            {
+                _searchFocused = false;
+                LayoutDirty = true;
+                Invalidate();
+            }
+        }
+
+        private void OnQueryChanged()
+        {
+            Scroll = 0f;
+            LayoutDirty = true;
+            Invalidate();
+            if (_searchFocused) StartAnimation();
+        }
+
+        protected override bool OnPageKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.F && e.Control)
+            {
+                FocusSearch();
+                return true;
+            }
+            if (!_searchFocused) return false;
+            if (e.KeyCode == Keys.Escape)
+            {
+                if (_query.Length > 0)
+                {
+                    _query = "";
+                    OnQueryChanged();
+                }
+                else
+                {
+                    UnfocusSearch();
+                }
+                return true;
+            }
+            if (e.KeyCode == Keys.Enter)
+            {
+                UnfocusSearch();
+                return true;
+            }
+            if (e.KeyCode == Keys.Back)
+            {
+                if (_query.Length > 0)
+                {
+                    _query = _query.Substring(0, _query.Length - 1);
+                    OnQueryChanged();
+                }
+                return true;
+            }
+            if (e.KeyCode == Keys.Left || e.KeyCode == Keys.Right || e.KeyCode == Keys.Home || e.KeyCode == Keys.End || e.KeyCode == Keys.Delete)
+            {
+                return true;
+            }
+            return false;
+        }
+
+        protected override bool OnPageKeyPress(KeyPressEventArgs e)
+        {
+            if (!_searchFocused) return false;
+            char c = e.KeyChar;
+            if (c >= ' ' && c != (char)127)
+            {
+                if (_query.Length < 64)
+                {
+                    _query += c;
+                    OnQueryChanged();
+                }
+                return true;
+            }
+            return false;
+        }
 
         private float AnimProgress(string id)
         {
@@ -986,6 +1295,11 @@ namespace Lumen
         protected override void BuildLayout(Graphics g, float w)
         {
             float y = 6f;
+            _searchRect = new RectangleF(MarginX, y, 320f, 38f);
+            _searchClearRect = new RectangleF(_searchRect.Right - 32f, _searchRect.Y + 5f, 28f, 28f);
+            Register("appsearch:box", _searchRect, delegate { FocusSearch(); });
+            if (_query.Length > 0) Register("appsearch:clear", _searchClearRect, delegate { _query = ""; OnQueryChanged(); FocusSearch(); });
+            y = _searchRect.Bottom + 10f;
             _toolbarRect = new RectangleF(MarginX, y, ContentW, 62f);
             float btnY = y + 15f;
             _refreshRect = new RectangleF(_toolbarRect.Right - 14f - 106f, btnY, 106f, 32f);
@@ -1005,16 +1319,18 @@ namespace Lumen
             _cards.Clear();
             for (int i = 0; i < Catalog.Apps.Count; i++)
             {
-                int col = i % 2, row = i / 2;
+                AppDef app = Catalog.Apps[i];
+                if (!MatchesQuery(app)) continue;
+                int col = _cards.Count % 2, row = _cards.Count / 2;
                 AppCard c = new AppCard();
-                c.App = Catalog.Apps[i];
+                c.App = app;
                 c.Rect = new RectangleF(MarginX + col * (cardW + gapX), gridY + row * (cardH + gapY), cardW, cardH);
                 _cards.Add(c);
                 AppDef captured = c.App;
                 Register("app:" + c.App.Id, c.Rect, delegate { OnCardClick(captured); });
             }
-            int rows = (Catalog.Apps.Count + 1) / 2;
-            float gridBottom = gridY + rows * cardH + (rows - 1) * gapY;
+            int rows = (_cards.Count + 1) / 2;
+            float gridBottom = rows == 0 ? gridY : gridY + rows * cardH + (rows - 1) * gapY;
             _footerY = gridBottom + 22f;
             ContentHeight = _footerY + 56f;
         }
@@ -1027,6 +1343,7 @@ namespace Lumen
         protected override void PaintBody(Graphics g, float w)
         {
             bool scanning = Host.IsAppsScanning;
+            PaintAppSearch(g);
             Ui.FillRound(g, _toolbarRect, 13f, Ui.Card);
             Ui.StrokeRound(g, _toolbarRect, 13f, Ui.Border, 1f);
 
@@ -1064,8 +1381,16 @@ namespace Lumen
             }
             else
             {
-                line1 = Host.InstalledCatalogCount + " of " + Catalog.Apps.Count + " removable apps found on this PC";
-                line2 = Host.SelectedAppsCount + " queued for removal  ·  Store, Security and essentials are never listed.";
+                if (_query.Length > 0)
+                {
+                    line1 = _cards.Count + (_cards.Count == 1 ? " match" : " matches") + " for “" + Ui.Ellipsize(g, _query, Ui.F(FontKind.Regular, 12.3f), 120f) + "”  ·  " + Catalog.Apps.Count + " apps in the list";
+                    line2 = Host.SelectedAppsCount + " queued for removal  ·  Search filters the list, not your selection.";
+                }
+                else
+                {
+                    line1 = Host.InstalledCatalogCount + " of " + Catalog.Apps.Count + " removable apps found on this PC";
+                    line2 = Host.SelectedAppsCount + " queued for removal  ·  Store, Security and essentials are never listed.";
+                }
             }
             Ui.TextLeftMiddle(g, Ui.Ellipsize(g, line1, Ui.F(FontKind.Semi, 12.3f), textMax), Ui.F(FontKind.Semi, 12.3f), Ui.Text, textX, cy - 9f);
             Ui.TextLeftMiddle(g, Ui.Ellipsize(g, line2, Ui.F(FontKind.Regular, 10.5f), textMax), Ui.F(FontKind.Regular, 10.5f), Ui.TextMuted, textX, cy + 9f);
@@ -1131,8 +1456,69 @@ namespace Lumen
 
             if (scanning) PageDraw.Shimmer(g, _toolbarRect, 13f, AmbientTime, Ui.Accent);
 
+            if (_cards.Count == 0 && !scanning)
+            {
+                RectangleF empty = new RectangleF(MarginX, _toolbarRect.Bottom + 16f, ContentW, 132f);
+                Ui.FillRound(g, empty, 13f, Ui.Card);
+                Ui.StrokeRound(g, empty, 13f, Ui.Border, 1f);
+                Icons.Draw(g, "search", new RectangleF(empty.X + empty.Width / 2f - 13f, empty.Y + 26f, 26f, 26f), Ui.TextMuted);
+                Ui.TextCenter(g, "No apps match “" + Ui.Ellipsize(g, _query, Ui.F(FontKind.Semi, 12.4f), 300f) + "”", Ui.F(FontKind.Semi, 12.4f), Ui.Text, empty.X + empty.Width / 2f, empty.Y + 74f);
+                Ui.TextCenter(g, "Try a different word, or clear the search to see every app.", Ui.F(FontKind.Regular, 10.8f), Ui.TextMuted, empty.X + empty.Width / 2f, empty.Y + 98f);
+            }
+
             Ui.DrawWrapped(g, "Uninstalled apps can be reinstalled from the Microsoft Store at any time. System components, drivers, Store, Security and Edge are never touched.",
                 Ui.F(FontKind.Regular, 10.8f), Ui.TextMuted, MarginX + 2f, _footerY + 2f, ContentW - 4f, 16.5f, 2);
+        }
+
+        private void PaintAppSearch(Graphics g)
+        {
+            RectangleF r = _searchRect;
+            Ui.FillRound(g, r, 11f, _searchFocused ? Ui.Mix(Ui.CardDeep, Ui.Violet, 0.05f) : Ui.CardDeep);
+            Ui.StrokeRound(g, r, 11f, _searchFocused ? Ui.A(Ui.Violet, 170) : Ui.Border, _searchFocused ? 1.3f : 1f);
+            Icons.Draw(g, "search", new RectangleF(r.X + 13f, r.Y + 11f, 16f, 16f), _searchFocused ? Ui.Violet : Ui.TextMuted);
+            Font qf = Ui.F(FontKind.Regular, 11.8f);
+            float tx = r.X + 38f;
+            float maxW = (_query.Length > 0 ? _searchClearRect.X : r.Right) - 10f - tx;
+            if (_query.Length == 0)
+            {
+                Ui.TextLeftMiddle(g, "Search apps", qf, Ui.TextMuted, tx, r.Y + r.Height / 2f);
+            }
+            else
+            {
+                string shown = Ui.Ellipsize(g, _query, qf, maxW);
+                Ui.TextLeftMiddle(g, shown, qf, Ui.Text, tx, r.Y + r.Height / 2f);
+            }
+            if (_searchFocused)
+            {
+                bool caretOn = ((int)(AmbientTime * 1.9f) & 1) == 0;
+                if (caretOn)
+                {
+                    float cw = _query.Length > 0 ? Ui.TW(g, Ui.Ellipsize(g, _query, qf, maxW), qf) : 0f;
+                    float cx = tx + cw + 1.5f;
+                    if (cx > r.Right - 36f) cx = r.Right - 36f;
+                    using (Pen p = new Pen(Ui.Text, 1.3f)) g.DrawLine(p, cx, r.Y + 11f, cx, r.Bottom - 11f);
+                }
+            }
+            if (_query.Length > 0)
+            {
+                bool ch = IsHoverId("appsearch:clear");
+                if (ch) Ui.FillCircle(g, _searchClearRect.X + 14f, _searchClearRect.Y + 14f, 11f, Color.FromArgb(26, 255, 255, 255));
+                Color cc = ch ? Ui.Text : Ui.TextMuted;
+                using (Pen p = new Pen(cc, 1.6f))
+                {
+                    p.StartCap = LineCap.Round; p.EndCap = LineCap.Round;
+                    float ccx = _searchClearRect.X + 14f, ccy = _searchClearRect.Y + 14f;
+                    g.DrawLine(p, ccx - 4f, ccy - 4f, ccx + 4f, ccy + 4f);
+                    g.DrawLine(p, ccx + 4f, ccy - 4f, ccx - 4f, ccy + 4f);
+                }
+            }
+            else
+            {
+                string hint = "Ctrl+F";
+                Font hf = Ui.F(FontKind.Semi, 9.2f);
+                float hw = Ui.PillWidth(g, hint, hf, 8f);
+                Ui.Pill(g, hint, hf, r.Right - 12f - hw, r.Y + 10f, Color.FromArgb(14, 255, 255, 255), Ui.TextMuted, 19f, 8f);
+            }
         }
     }
 
@@ -1246,6 +1632,10 @@ namespace Lumen
             if (id == "windows-temp") return "window";
             if (id == "crash-dumps") return "dump";
             if (id == "thumb-cache") return "image";
+            if (id == "d3d-cache") return "chip";
+            if (id == "wer-reports") return "report";
+            if (id == "do-cache") return "globe";
+            if (id == "update-cache") return "refresh";
             return "trash";
         }
 
@@ -1255,6 +1645,10 @@ namespace Lumen
             if (id == "windows-temp") return Ui.Accent;
             if (id == "crash-dumps") return Ui.Amber;
             if (id == "thumb-cache") return Ui.Violet;
+            if (id == "d3d-cache") return Ui.Blue;
+            if (id == "wer-reports") return Ui.Amber;
+            if (id == "do-cache") return Ui.Accent;
+            if (id == "update-cache") return Ui.Blue;
             return Ui.Rose;
         }
 
@@ -1302,7 +1696,7 @@ namespace Lumen
             bool working = scanning || cleaning;
 
             RectangleF s = _summaryRect;
-            Ui.FillRoundGradient(g, s, 15f, Color.FromArgb(17, 37, 35), Color.FromArgb(15, 23, 35));
+            Ui.FillRoundGradient(g, s, 15f, Ui.Mix(Ui.Card, Ui.Accent, 0.13f), Color.FromArgb(15, 23, 35));
             Ui.StrokeRound(g, s, 15f, Ui.A(Ui.Accent, 42), 1f);
 
             float x = s.X + 22f;
@@ -1432,7 +1826,9 @@ namespace Lumen
         }
 
         private readonly List<ToolGroup> _groups = new List<ToolGroup>();
+        private RectangleF _accentCardRect;
         private RectangleF _introRect;
+        private readonly Dictionary<string, RectangleF> _accentRects = new Dictionary<string, RectangleF>();
         private float _footerY;
 
         public ToolsPage(MainForm host) : base(host) { }
@@ -1461,14 +1857,18 @@ namespace Lumen
             maint.Title = "Maintenance";
             maint.Cards.Add(Tool("restart-explorer", "Restart Explorer", "Restart the Windows shell if the taskbar, Start menu or desktop stops responding.", "window", "Restart", 0));
             maint.Cards.Add(Tool("flush-dns", "Flush DNS cache", "Clear stored DNS lookups to fix stale or unreachable websites.", "globe", "Flush", 1));
-            maint.Cards.Add(Tool("startup-apps", "Startup apps", "Open Windows Settings to choose which apps launch when you sign in.", "arrow", "Open", 3));
             maint.Cards.Add(Tool("temp-folder", "Temp folder", "Open your personal temporary files folder in File Explorer.", "folder", "Open", 4));
+            maint.Cards.Add(Tool("startup-apps", "Startup apps", "Open Settings to choose which apps launch when you sign in.", "arrow", "Open", 3));
+            maint.Cards.Add(Tool("startup-folder", "Startup folder", "Open the shell:startup folder that launches apps at sign-in.", "folder", "Open", 3));
             groups.Add(maint);
 
             ToolGroup optimize = new ToolGroup();
             optimize.Title = "Optimize";
             optimize.Cards.Add(Tool("free-ram", "Free up RAM", "Trim process working sets and clear cached standby memory. No apps are closed.", "zap", "Boost", 1));
-            optimize.Cards.Add(Tool("system-report", "System report", "Save OS, hardware, selected tweaks and backups to a local text file.", "report", "Save", 2));
+            optimize.Cards.Add(Tool("battery-report", "Battery report", "Generate an HTML battery health and usage report from powercfg.", "battery", "Create", 3));
+            optimize.Cards.Add(Tool("system-report", "System report", "Save OS, hardware, tweaks and backups to a local text file.", "report", "Save", 2));
+            optimize.Cards.Add(Tool("export-profile", "Export profile", "Save your tweaks, apps and cleanup choices to a portable file.", "arrow", "Export", 0));
+            optimize.Cards.Add(Tool("import-profile", "Import profile", "Load a saved profile from another PC or an earlier setup.", "arrow", "Import", 4));
             groups.Add(optimize);
 
             ToolGroup tools = new ToolGroup();
@@ -1477,6 +1877,10 @@ namespace Lumen
             tools.Cards.Add(Tool("task-scheduler", "Task Scheduler", "Browse scheduled tasks and automation triggers.", "clock", "Open", 4));
             tools.Cards.Add(Tool("system-restore", "System Restore", "Create or roll back to a restore point on this PC.", "restore", "Open", 0));
             tools.Cards.Add(Tool("windows-update", "Windows Update", "Open Windows Update settings to check for updates.", "refresh", "Open", 1));
+            tools.Cards.Add(Tool("programs-features", "Programs & features", "Uninstall classic desktop programs from Control Panel.", "apps", "Open", 3));
+            tools.Cards.Add(Tool("event-viewer", "Event Viewer", "Read Windows logs for errors and warnings.", "report", "Open", 5));
+            tools.Cards.Add(Tool("resmon", "Resource Monitor", "Watch CPU, memory, disk and network in real time.", "activity", "Open", 1));
+            tools.Cards.Add(Tool("msinfo", "System Information", "Open the full msinfo32 hardware and software summary.", "info", "Open", 2));
             groups.Add(tools);
 
             ToolGroup sys = new ToolGroup();
@@ -1485,7 +1889,15 @@ namespace Lumen
             sys.Cards.Add(Tool("device-manager", "Device Manager", "Check hardware devices, drivers and their status.", "chip", "Open", 2));
             sys.Cards.Add(Tool("power-options", "Power options", "Open Windows power plan settings.", "battery", "Open", 3));
             sys.Cards.Add(Tool("disk-management", "Disk Management", "Inspect drives, partitions and volumes.", "disk", "Open", 4));
+            sys.Cards.Add(Tool("store", "Microsoft Store", "Open the Store to reinstall apps you removed.", "apps", "Open", 1));
+            sys.Cards.Add(Tool("data-folder", "Lumen data folder", "Open Lumen's local backups, reports and settings folder.", "folder", "Open", 5));
             groups.Add(sys);
+
+            ToolGroup lumen = new ToolGroup();
+            lumen.Title = "Lumen";
+            lumen.Cards.Add(Tool("whats-new", "What's new", "See everything added in Lumen 1.1.", "sparkle", "View", 2));
+            lumen.Cards.Add(Tool("reset-selection", "Reset selection", "Go back to the Balanced preset and default cleanup.", "refresh", "Reset", 4));
+            groups.Add(lumen);
 
             return groups;
         }
@@ -1513,6 +1925,20 @@ namespace Lumen
         {
             _groups.Clear();
             float y = 6f;
+            _accentCardRect = new RectangleF(MarginX, y, ContentW, 76f);
+            _accentRects.Clear();
+            float sw = 42f, swGap = 12f;
+            float totalW = Ui.AccentKeys.Length * sw + (Ui.AccentKeys.Length - 1) * swGap;
+            float sx = _accentCardRect.Right - 22f - totalW;
+            float sy = _accentCardRect.Y + (_accentCardRect.Height - sw) / 2f;
+            for (int i = 0; i < Ui.AccentKeys.Length; i++)
+            {
+                string key = Ui.AccentKeys[i];
+                RectangleF sr = new RectangleF(sx + i * (sw + swGap), sy, sw, sw);
+                _accentRects[key] = sr;
+                Register("accent:" + key, sr, delegate { Host.SetAccent(key); });
+            }
+            y = _accentCardRect.Bottom + 14f;
             _introRect = new RectangleF(MarginX, y, ContentW, 44f);
             y = _introRect.Bottom + 24f;
             float gapX = 14f, gapY = 12f;
@@ -1547,6 +1973,7 @@ namespace Lumen
 
         protected override void PaintBody(Graphics g, float w)
         {
+            PaintAccentCard(g);
             Ui.FillRound(g, _introRect, 11f, Color.FromArgb(14, 21, 31));
             Ui.StrokeRound(g, _introRect, 11f, Color.FromArgb(24, 36, 51), 1f);
             Icons.Draw(g, "info", new RectangleF(_introRect.X + 14f, _introRect.Y + 13f, 18f, 18f), Ui.A(Ui.Blue, 220));
@@ -1596,6 +2023,51 @@ namespace Lumen
 
             Ui.DrawWrapped(g, "Tools run locally and open official Windows utilities. Nothing is changed without a confirmation.",
                 Ui.F(FontKind.Regular, 10.8f), Ui.TextMuted, MarginX + 2f, _footerY + 2f, ContentW - 4f, 16.5f, 2);
+        }
+
+        private void PaintAccentCard(Graphics g)
+        {
+            RectangleF c = _accentCardRect;
+            Ui.FillRound(g, c, 13f, Ui.Card);
+            Ui.StrokeRound(g, c, 13f, Ui.Border, 1f);
+            Font tf = Ui.F(FontKind.Semi, 13.2f);
+            Ui.Label(g, "Accent color", tf, Ui.Text, c.X + 20f, c.Y + 15f);
+            string curName = Ui.AccentNames[Math.Max(0, Array.IndexOf(Ui.AccentKeys, Ui.AccentKey))];
+            Ui.Label(g, "Tint buttons, highlights and the gauge with " + curName + ". Saved on this PC.", Ui.F(FontKind.Regular, 10.8f), Ui.TextMuted, c.X + 20f, c.Y + 40f);
+
+            for (int i = 0; i < Ui.AccentKeys.Length; i++)
+            {
+                string key = Ui.AccentKeys[i];
+                RectangleF r;
+                if (!_accentRects.TryGetValue(key, out r)) continue;
+                Color col = Ui.AccentColorFor(key);
+                bool selected = Ui.AccentKey == key;
+                bool hover = IsHoverId("accent:" + key);
+                bool pressed = IsPressedId("accent:" + key);
+                RectangleF circle = new RectangleF(r.X + 3f, r.Y + 3f, r.Width - 6f, r.Height - 6f);
+                if (hover || selected) Ui.FillCircle(g, r.X + r.Width / 2f, r.Y + r.Height / 2f, r.Width / 2f, Ui.A(col, selected ? 46 : 30));
+                float cs = pressed ? 0.86f : 1f;
+                float cr = (r.Width / 2f - 7f) * cs;
+                float ccx = r.X + r.Width / 2f, ccy = r.Y + r.Height / 2f;
+                Ui.FillCircle(g, ccx, ccy, cr, col);
+                if (selected)
+                {
+                    using (Pen p = new Pen(Ui.AccentInk, 2.1f))
+                    {
+                        p.StartCap = LineCap.Round; p.EndCap = LineCap.Round; p.LineJoin = LineJoin.Round;
+                        g.DrawLines(p, new PointF[]
+                        {
+                            new PointF(ccx - 4.6f, ccy + 0.2f),
+                            new PointF(ccx - 1.2f, ccy + 3.5f),
+                            new PointF(ccx + 4.8f, ccy - 3.4f)
+                        });
+                    }
+                }
+                else if (hover)
+                {
+                    Ui.StrokeCircle(g, ccx, ccy, cr + 3.5f, col, 1.4f);
+                }
+            }
         }
     }
 
@@ -1653,6 +2125,11 @@ namespace Lumen
             int shown = Math.Min(Host.Backups.Count, 6);
             _historyY = y;
             _historyH = shown == 0 ? 54f : 12f + shown * 44f + 2f;
+            for (int i = 0; i < shown; i++)
+            {
+                BackupSession captured = Host.Backups[i];
+                Register("backup:" + i, new RectangleF(MarginX, _historyY + 8f + i * 44f, ContentW, 44f), delegate { Host.ShowBackupDetails(captured); });
+            }
             y += _historyH + 24f;
 
             _activityLabelY = y;
@@ -1769,7 +2246,7 @@ namespace Lumen
 
             // History
             Ui.Label(g, "BACKUP HISTORY", Ui.F(FontKind.Semi, 9.8f), Ui.TextMuted, MarginX + 2f, _historyLabelY + 2f);
-            Ui.TextCenterXRight(g, "Stored on this PC  ·  newest first", Ui.F(FontKind.Regular, 10.2f), Ui.TextMuted, MarginX + ContentW, _historyLabelY + 2f);
+            Ui.TextCenterXRight(g, "Select a backup for details  ·  newest first", Ui.F(FontKind.Regular, 10.2f), Ui.TextMuted, MarginX + ContentW, _historyLabelY + 2f);
             RectangleF hcard = new RectangleF(MarginX, _historyY, ContentW, _historyH);
             Ui.FillRound(g, hcard, 13f, Ui.Card);
             Ui.StrokeRound(g, hcard, 13f, Ui.Border, 1f);
@@ -1788,6 +2265,12 @@ namespace Lumen
                     BackupSession b = Host.Backups[i];
                     float rowY = hcard.Y + 8f + i * 44f;
                     bool isPending = !b.Reverted && b.RestorableCount > 0;
+                    bool rowHover = IsHoverId("backup:" + i);
+                    bool rowPressed = IsPressedId("backup:" + i);
+                    if (rowHover || rowPressed)
+                    {
+                        Ui.FillRound(g, hcard.X + 6f, rowY, hcard.Width - 12f, 42f, 9f, rowPressed ? Color.FromArgb(14, 21, 31) : Ui.CardHover);
+                    }
                     Color dotColor = b.Reverted ? Ui.TextMuted : (isPending ? Ui.Amber : Ui.Violet);
                     Ui.FillCircle(g, hcard.X + 28f, rowY + 21f, 12f, Ui.A(dotColor, 24));
                     Ui.FillCircle(g, hcard.X + 28f, rowY + 21f, 3.6f, dotColor);
@@ -1960,10 +2443,15 @@ namespace Lumen
         private readonly Probe _probe = new Probe();
         private readonly List<DriveLite> _drives = new List<DriveLite>();
         private readonly List<ProcLite> _procs = new List<ProcLite>();
+        private readonly List<AdapterInfo> _adapters = new List<AdapterInfo>();
+        private readonly List<StartupEntry> _startup = new List<StartupEntry>();
         private readonly float[] _procShown = new float[] { 0f, 0f, 0f, 0f, 0f };
         private readonly List<float> _cpuHistory = new List<float>();
         private readonly float[] _diskShown = new float[] { 0f, 0f, 0f };
         private readonly string _cpuName;
+        private string _gpuName;
+        private bool _pendingReboot;
+        private float _slowClock = 4f;
         private float _sampleClock = 0.5f;
         private float _procClock = 1.4f;
         private float _cpuTarget;
@@ -1982,8 +2470,13 @@ namespace Lumen
         private float _boostFlash;
         private float _storageLabelY;
         private RectangleF _storageRect;
+        private float _networkLabelY;
+        private RectangleF _networkRect;
         private float _pcLabelY;
         private RectangleF _pcRect;
+        private float _startupLabelY;
+        private RectangleF _startupRect;
+        private RectangleF _startupManageRect;
         private float _procLabelY;
         private RectangleF _procRect;
         private float _footerY;
@@ -1995,6 +2488,7 @@ namespace Lumen
             for (int i = 0; i < 48; i++) _cpuHistory.Add(0f);
             RefreshDrives();
             RefreshProcesses();
+            RefreshSlowInfo();
             ulong total, avail;
             _probe.SampleMemory(out total, out avail);
             if (total > 0UL)
@@ -2004,6 +2498,37 @@ namespace Lumen
                 _ramTarget = (float)((double)(total - avail) / total);
                 _ramShown = _ramTarget;
             }
+        }
+
+        private void RefreshSlowInfo()
+        {
+            int oldAdapters = _adapters.Count;
+            int oldStartup = _startup.Count;
+            try
+            {
+                _gpuName = SystemState.ReadGpuName();
+            }
+            catch { _gpuName = ""; }
+            try
+            {
+                _pendingReboot = SystemState.PendingReboot();
+            }
+            catch { _pendingReboot = false; }
+            try
+            {
+                List<AdapterInfo> list = NetworkInspector.Snapshot();
+                _adapters.Clear();
+                if (list != null) { for (int i = 0; i < list.Count && i < 4; i++) _adapters.Add(list[i]); }
+            }
+            catch { _adapters.Clear(); }
+            try
+            {
+                List<StartupEntry> list = StartupInspector.Read();
+                _startup.Clear();
+                if (list != null) foreach (StartupEntry e in list) _startup.Add(e);
+            }
+            catch { _startup.Clear(); }
+            if (_adapters.Count != oldAdapters || Math.Min(_startup.Count, 4) != Math.Min(oldStartup, 4)) LayoutDirty = true;
         }
 
         protected override string PageTitle { get { return "System status"; } }
@@ -2086,6 +2611,7 @@ namespace Lumen
         public override void RefreshData()
         {
             base.RefreshData();
+            RefreshSlowInfo();
             if (Visible) StartAnimation();
         }
 
@@ -2205,6 +2731,12 @@ namespace Lumen
                 _sampleClock = 0f;
                 SampleNow();
             }
+            _slowClock += 0.015f;
+            if (_slowClock >= 4f)
+            {
+                _slowClock = 0f;
+                RefreshSlowInfo();
+            }
             _procClock += 0.015f;
             if (_procClock >= 1.6f)
             {
@@ -2257,10 +2789,23 @@ namespace Lumen
             float storageH = _drives.Count == 0 ? 64f : 8f + _drives.Count * 62f + 6f;
             _storageRect = new RectangleF(MarginX, y, ContentW, storageH);
             y = _storageRect.Bottom + 22f;
+            _networkLabelY = y;
+            y += 20f;
+            float netH = _adapters.Count == 0 ? 64f : 8f + _adapters.Count * 62f + 6f;
+            _networkRect = new RectangleF(MarginX, y, ContentW, netH);
+            y = _networkRect.Bottom + 22f;
             _pcLabelY = y;
             y += 20f;
-            _pcRect = new RectangleF(MarginX, y, ContentW, 8f + 7 * 34f + 6f);
+            _pcRect = new RectangleF(MarginX, y, ContentW, 8f + 9 * 32f + 6f);
             y = _pcRect.Bottom + 22f;
+            _startupLabelY = y;
+            y += 20f;
+            _startupManageRect = new RectangleF(MarginX + ContentW - 82f, _startupLabelY - 5f, 82f, 26f);
+            Register("sys:startup-manage", _startupManageRect, delegate { Host.RunTool("startup-apps"); });
+            int startupShown = Math.Min(_startup.Count, 4);
+            float startupH = _startup.Count == 0 ? 64f : 8f + startupShown * 42f + 6f;
+            _startupRect = new RectangleF(MarginX, y, ContentW, startupH);
+            y = _startupRect.Bottom + 22f;
             _procLabelY = y;
             y += 20f;
             float procH = _procs.Count == 0 ? 64f : 8f + 5 * 36f + 6f;
@@ -2354,13 +2899,13 @@ namespace Lumen
         private void PaintHero(Graphics g)
         {
             RectangleF r = _heroRect;
-            Ui.FillRoundGradient(g, r, 18f, Color.FromArgb(16, 35, 43), Color.FromArgb(15, 23, 38));
+            Ui.FillRoundGradient(g, r, 18f, Ui.Mix(Ui.Card, Ui.Accent, 0.14f), Color.FromArgb(15, 23, 38));
             GraphicsState st = g.Save();
             using (GraphicsPath clip = Ui.RoundPath(r.X, r.Y, r.Width, r.Height, 18f))
             {
                 g.SetClip(clip, CombineMode.Intersect);
                 float t = AmbientTime;
-                using (SolidBrush glow1 = new SolidBrush(Color.FromArgb(18, 95, 230, 192)))
+                using (SolidBrush glow1 = new SolidBrush(Ui.A(Ui.Accent, 18)))
                     g.FillEllipse(glow1, r.X - 120f + (float)Math.Sin(t * 0.5f) * 14f, r.Bottom - 190f, 320f, 320f);
                 using (SolidBrush glow2 = new SolidBrush(Color.FromArgb(16, 122, 162, 255)))
                     g.FillEllipse(glow2, r.X + 140f + (float)Math.Cos(t * 0.4f) * 12f, r.Y - 150f, 300f, 300f);
@@ -2529,14 +3074,106 @@ namespace Lumen
             Ui.FillRound(g, card, 15f, Ui.Card);
             Ui.StrokeRound(g, card, 15f, Ui.Border, 1f);
             float y = card.Y + 8f;
-            float rh = 34f;
+            float rh = 32f;
             PaintPcRow(g, card, y, rh, "Device name", Environment.MachineName, Ui.TextSoft, false);
             PaintPcRow(g, card, y + rh, rh, "User", Environment.UserName, Ui.TextSoft, false);
-            PaintPcRow(g, card, y + rh * 2f, rh, "Processor", _cpuName, Ui.TextSoft, false);
-            PaintPcRow(g, card, y + rh * 3f, rh, "Windows", Host.Os.Caption + "  ·  " + Host.Os.Version, Ui.TextSoft, false);
-            PaintPcRow(g, card, y + rh * 4f, rh, "Architecture", Host.Os.Architecture, Ui.TextSoft, false);
-            PaintPcRow(g, card, y + rh * 5f, rh, "Uptime", UptimeText(), Ui.Accent, false);
-            PaintPcRow(g, card, y + rh * 6f, rh, "Power", PowerText(), Ui.TextSoft, true);
+            PaintPcRow(g, card, y + rh * 2f, rh, "Processor", _cpuName, Ui.TextSoft, true);
+            PaintPcRow(g, card, y + rh * 3f, rh, "Graphics", string.IsNullOrEmpty(_gpuName) ? "Not reported" : _gpuName, Ui.TextSoft, true);
+            PaintPcRow(g, card, y + rh * 4f, rh, "Windows", Host.Os.Caption + "  ·  " + Host.Os.Version, Ui.TextSoft, false);
+            PaintPcRow(g, card, y + rh * 5f, rh, "Architecture", Host.Os.Architecture, Ui.TextSoft, false);
+            PaintPcRow(g, card, y + rh * 6f, rh, "Uptime", UptimeText(), Ui.Accent, false);
+            PaintPcRow(g, card, y + rh * 7f, rh, "Power", PowerText(), Ui.TextSoft, false);
+            PaintPcRow(g, card, y + rh * 8f, rh, "Restart", _pendingReboot ? "Restart pending" : "Not required", _pendingReboot ? Ui.Amber : Ui.TextSoft, true);
+        }
+
+        private static string SourceLabel(string source)
+        {
+            if (source == "Registry · current user") return "HKCU Run";
+            if (source == "Registry · all users") return "HKLM Run";
+            if (source == "Registry · all users (32-bit)") return "HKLM Run (32)";
+            if (source == "Common startup folder") return "All users startup";
+            if (source == "Startup folder") return "Startup folder";
+            return source ?? "";
+        }
+
+        private void PaintNetwork(Graphics g)
+        {
+            Ui.Label(g, "NETWORK", Ui.F(FontKind.Semi, 9.8f), Ui.TextMuted, MarginX + 2f, _networkLabelY + 2f);
+            Ui.TextCenterXRight(g, "Active IPv4 adapters  ·  refreshed live", Ui.F(FontKind.Regular, 10.2f), Ui.TextMuted, MarginX + ContentW, _networkLabelY + 2f);
+            RectangleF card = _networkRect;
+            Ui.FillRound(g, card, 15f, Ui.Card);
+            Ui.StrokeRound(g, card, 15f, Ui.Border, 1f);
+            if (_adapters.Count == 0)
+            {
+                Ui.TextLeftMiddle(g, "No active network adapters were reported.", Ui.F(FontKind.Regular, 11.5f), Ui.TextMuted, card.X + 20f, card.Y + card.Height / 2f);
+                return;
+            }
+            Font nameFont = Ui.F(FontKind.Semi, 12.6f);
+            Font subFont = Ui.F(FontKind.Regular, 10.4f);
+            Font valFont = Ui.F(FontKind.Semi, 11.4f);
+            for (int i = 0; i < _adapters.Count; i++)
+            {
+                AdapterInfo a = _adapters[i];
+                float ry = card.Y + 8f + i * 62f;
+                Color tone = a.Wifi ? Ui.Accent : Ui.Blue;
+                Ui.FillRound(g, card.X + 16f, ry + 13f, 36f, 36f, 10f, Ui.A(tone, 22));
+                Icons.Draw(g, a.Wifi ? "wifi" : "globe", new RectangleF(card.X + 25f, ry + 22f, 18f, 18f), tone);
+
+                float tx = card.X + 64f;
+                float rightEdge = card.Right - 20f;
+                float addrW = Ui.TW(g, a.Address ?? "", valFont);
+                float nameMax = rightEdge - addrW - 20f - tx;
+                Ui.Label(g, Ui.Ellipsize(g, a.Name ?? "Adapter", nameFont, nameMax), nameFont, Ui.Text, tx, ry + 9f);
+                string sub = (a.Type ?? "Network") + (a.SpeedMbps > 0 ? "  ·  " + a.SpeedMbps + " Mbps" : "");
+                Ui.Label(g, Ui.Ellipsize(g, sub, subFont, rightEdge - tx), subFont, Ui.TextMuted, tx, ry + 31f);
+                Ui.TextCenterXRight(g, string.IsNullOrEmpty(a.Address) ? "No address" : a.Address, valFont, Ui.Text, rightEdge, ry + 10f);
+                string gw = string.IsNullOrEmpty(a.Gateway) ? "No gateway" : "Gateway " + a.Gateway;
+                Ui.TextCenterXRight(g, gw, subFont, Ui.TextMuted, rightEdge, ry + 31f);
+                if (i < _adapters.Count - 1)
+                {
+                    using (Pen line = new Pen(Color.FromArgb(21, 32, 46), 1f)) g.DrawLine(line, card.X + 16f, ry + 62f, card.Right - 16f, ry + 62f);
+                }
+            }
+        }
+
+        private void PaintStartup(Graphics g)
+        {
+            Ui.Label(g, "STARTUP APPS", Ui.F(FontKind.Semi, 9.8f), Ui.TextMuted, MarginX + 2f, _startupLabelY + 2f);
+            Ui.DrawButton(g, _startupManageRect, "Manage", Ui.F(FontKind.Semi, 10.2f), ButtonStyle.Ghost,
+                IsHoverId("sys:startup-manage"), IsPressedId("sys:startup-manage"), true);
+            RectangleF card = _startupRect;
+            Ui.FillRound(g, card, 15f, Ui.Card);
+            Ui.StrokeRound(g, card, 15f, Ui.Border, 1f);
+            if (_startup.Count == 0)
+            {
+                Ui.TextLeftMiddle(g, "No startup entries found in Run keys or Startup folders.", Ui.F(FontKind.Regular, 11.5f), Ui.TextMuted, card.X + 20f, card.Y + card.Height / 2f);
+                return;
+            }
+            Font nameFont = Ui.F(FontKind.Semi, 11.6f);
+            Font cmdFont = Ui.F(FontKind.Regular, 10.2f);
+            Font pillFont = Ui.F(FontKind.Semi, 8.8f);
+            for (int i = 0; i < _startup.Count && i < 4; i++)
+            {
+                StartupEntry e = _startup[i];
+                float ry = card.Y + 8f + i * 42f;
+                float cy = ry + 21f;
+                Ui.FillRound(g, card.X + 16f, cy - 13f, 26f, 26f, 8f, Ui.A(Ui.Violet, 22));
+                Icons.Draw(g, "arrow", new RectangleF(card.X + 22f, cy - 7f, 14f, 14f), Ui.Violet);
+
+                string src = SourceLabel(e.Source);
+                float pw = Ui.PillWidth(g, src, pillFont, 8f);
+                float pillX = card.Right - 16f - pw;
+                Ui.Pill(g, src, pillFont, pillX, ry + 10f, Ui.A(Ui.Violet, 16), Ui.Violet, 22f, 8f);
+
+                float tx = card.X + 52f;
+                float textMax = pillX - 12f - tx;
+                Ui.Label(g, Ui.Ellipsize(g, e.Name, nameFont, textMax), nameFont, Ui.Text, tx, ry + 5f);
+                Ui.Label(g, Ui.Ellipsize(g, e.Command, cmdFont, textMax), cmdFont, Ui.TextMuted, tx, ry + 23f);
+                if (i < _startup.Count - 1 && i < 3)
+                {
+                    using (Pen line = new Pen(Color.FromArgb(21, 32, 46), 1f)) g.DrawLine(line, card.X + 16f, ry + 42f, card.Right - 16f, ry + 42f);
+                }
+            }
         }
 
         private void PaintProcesses(Graphics g)
@@ -2590,7 +3227,9 @@ namespace Lumen
             PaintHero(g);
             PaintBoost(g);
             PaintStorage(g);
+            PaintNetwork(g);
             PaintPc(g);
+            PaintStartup(g);
             PaintProcesses(g);
             Ui.DrawWrapped(g, "Live readings come from Windows performance counters and refresh while this page is open. Nothing leaves this PC.",
                 Ui.F(FontKind.Regular, 10.6f), Ui.TextMuted, MarginX + 2f, _footerY + 2f, ContentW - 4f, 16.5f, 2);

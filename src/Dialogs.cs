@@ -2,9 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace Lumen
 {
@@ -399,6 +402,7 @@ namespace Lumen
         private RectangleF _completeLog;
         private RectangleF _doneRect;
         private RectangleF _openFolderRect;
+        private RectangleF _saveLogRect;
 
         private float _listScroll;
         private float _maxListScroll;
@@ -476,7 +480,7 @@ namespace Lumen
                 if (!tweakSet.Contains(t.Id)) continue;
                 ReviewRow row = new ReviewRow();
                 row.Title = t.Title;
-                row.Dot = t.Group == "privacy" ? Ui.Blue : Ui.Amber;
+                row.Dot = t.Group == "privacy" ? Ui.Blue : (t.Group == "gaming" ? Ui.Rose : Ui.Amber);
                 if (t.Risk == TweakRisk.Advanced) { row.Badge = "Advanced"; row.BadgeFg = Ui.Amber; row.BadgeBg = Ui.A(Ui.Amber, 20); }
                 else if (t.Risk == TweakRisk.Optional) { row.Badge = "Optional"; row.BadgeFg = Ui.Blue; row.BadgeBg = Ui.A(Ui.Blue, 20); }
                 else { row.Badge = ""; }
@@ -517,6 +521,7 @@ namespace Lumen
             string ot = "Open backups folder";
             float ow = Math.Max(162f, Ui.TW(g, ot, Ui.F(FontKind.Semi, 12.2f)) + 34f);
             _openFolderRect = new RectangleF(_doneRect.X - 10f - ow, 606f, ow, 40f);
+            _saveLogRect = new RectangleF(28f, 606f, 112f, 40f);
         }
 
         protected override void OnShown(EventArgs e)
@@ -880,11 +885,48 @@ namespace Lumen
 
             using (Pen line = new Pen(Color.FromArgb(23, 34, 48), 1f)) g.DrawLine(line, 28f, 594f, W - 28f, 594f);
             Font bf = Ui.F(FontKind.Semi, 12.3f);
+            if (_log.Count > 0)
+            {
+                Ui.DrawButton(g, _saveLogRect, "Save log", bf, ButtonStyle.Ghost, _hoverId == "savelog", _pressId == "savelog", true);
+            }
             if (r.BackupSaved)
             {
                 Ui.DrawButton(g, _openFolderRect, "Open backups folder", bf, ButtonStyle.Secondary, _hoverId == "secondary", _pressId == "secondary", true);
             }
             Ui.DrawButton(g, _doneRect, "Done", bf, ButtonStyle.Primary, _hoverId == "primary", _pressId == "primary", true);
+        }
+
+        private string BuildLogText()
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine("Lumen Debloat apply log");
+            sb.AppendLine("Saved: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            sb.AppendLine("Plan: " + (_request.PresetLabel ?? "Custom"));
+            sb.AppendLine("Tweaks selected: " + _request.TweakIds.Count + "  ·  Apps selected: " + _request.AppIds.Count);
+            sb.AppendLine();
+            for (int i = 0; i < _log.Count; i++)
+            {
+                LogLine l = _log[i];
+                string tag = l.Kind == 1 ? "OK" : (l.Kind == 2 ? "WARN" : (l.Kind == 3 ? "ERROR" : "INFO"));
+                sb.AppendLine("[" + tag + "] " + l.Text);
+            }
+            return sb.ToString();
+        }
+
+        private void SaveLog()
+        {
+            try
+            {
+                Directory.CreateDirectory(AppPaths.ReportsDir);
+                string path = Path.Combine(AppPaths.ReportsDir, "apply-log-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".txt");
+                File.WriteAllText(path, BuildLogText(), new UTF8Encoding(false));
+                ActivityLog.Write("TOOLS", "Saved apply log: " + path);
+                MessageDialog.Tell(this, "Apply log saved", "Saved to:\n" + path + "\n\nIt stays on this PC.", DialogTone.Success);
+            }
+            catch (Exception ex)
+            {
+                MessageDialog.Tell(this, "Could not save the log", ex.Message, DialogTone.Danger);
+            }
         }
 
         private void PaintLog(Graphics g, RectangleF lr)
@@ -964,6 +1006,7 @@ namespace Lumen
                 {
                     if (_closeRect.Contains(p)) _hoverId = "close";
                     else if (_doneRect.Contains(p)) _hoverId = "primary";
+                    else if (_log.Count > 0 && _saveLogRect.Contains(p)) _hoverId = "savelog";
                     else if (_result != null && _result.BackupSaved && _openFolderRect.Contains(p)) _hoverId = "secondary";
                 }
             }
@@ -1134,6 +1177,10 @@ namespace Lumen
             {
                 _createRestorePoint = !_createRestorePoint;
                 Invalidate();
+            }
+            else if (id == "savelog" && _phase == Phase.Complete)
+            {
+                SaveLog();
             }
         }
 
@@ -1311,6 +1358,622 @@ namespace Lumen
         {
             base.OnMouseDown(e);
             if (e.Button == MouseButtons.Left) DialogChrome.DragWindow(this);
+        }
+    }
+
+    public sealed class WhatsNewDialog : Form
+    {
+        private sealed class Item
+        {
+            public string Icon;
+            public Color Tone;
+            public string Title;
+            public string Desc;
+        }
+
+        private readonly float _w = 640f;
+        private readonly float _h;
+        private readonly List<Item> _items = new List<Item>();
+        private readonly List<float> _itemY = new List<float>();
+        private readonly List<float> _itemH = new List<float>();
+        private readonly List<string> _wrapped = new List<string>();
+        private RectangleF _okRect;
+        private RectangleF _closeRect;
+        private string _hoverId = "";
+        private string _pressId = "";
+
+        public WhatsNewDialog()
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.CenterParent;
+            KeyPreview = true;
+            DoubleBuffered = true;
+            BackColor = Ui.Bg;
+            AutoScaleMode = AutoScaleMode.None;
+            MinimizeBox = false;
+            MaximizeBox = false;
+            Text = "What's new in 1.1";
+
+            _items.Add(NewItem("sparkle", Ui.Accent, "19 new tweaks  ·  53 in total",
+                "Adds a whole Gaming group plus new privacy and performance tweaks, each with a local backup before any change."));
+            _items.Add(NewItem("gamepad", Ui.Rose, "New Gaming page and preset",
+                "Game Mode, capture tips off, GPU scheduling, fullscreen optimizations, Xbox background services and High Performance power in one click."));
+            _items.Add(NewItem("apps", Ui.Violet, "9 new removable apps  ·  43 in total",
+                "Copilot, Quick Assist, Family, Print 3D, Network Speed Test, Bing Translator, Power BI, Journal and Wallet."));
+            _items.Add(NewItem("search", Ui.Blue, "Search and accent colors",
+                "Press Ctrl+F on tweak or app pages to filter instantly. Pick Mint, Sky, Violet, Amber, Rose or Lime in Tools."));
+            _items.Add(NewItem("restore", Ui.Amber, "Restore or delete any backup",
+                "Click any backup in history to inspect every recorded change, restore it directly, or remove old backup files."));
+            _items.Add(NewItem("arrow", Ui.Green, "Export and import profiles",
+                "Save your tweaks, app queue and cleanup choices to a portable XML file, then load them on another PC."));
+            _items.Add(NewItem("activity", Ui.Blue, "Deeper System status",
+                "Network adapters, startup entries, GPU model and restart-pending state now live on the Status page."));
+            _items.Add(NewItem("cleanup", Ui.Accent, "9 cleanup locations and 26 tools",
+                "New caches: DirectX shaders, error reports, Delivery Optimization and Update downloads. New tools include battery report, Event Viewer and Resource Monitor."));
+            _items.Add(NewItem("report", Ui.Violet, "Save your apply log",
+                "When a plan finishes you can save the full activity log to Reports for later reference."));
+
+            _closeRect = new RectangleF(_w - 28f - 34f, 16f, 34f, 34f);
+            Font titleFont = Ui.F(FontKind.Semi, 20f);
+            Font descFont = Ui.F(FontKind.Regular, 10.9f);
+            float textX = 28f + 40f + 12f;
+            float descW = _w - 28f - textX;
+            using (Graphics g = Graphics.FromHwnd(IntPtr.Zero))
+            {
+                float y = 100f;
+                for (int i = 0; i < _items.Count; i++)
+                {
+                    Item it = _items[i];
+                    string wrapped = Ui.Wrap(g, it.Desc, descFont, descW, 2);
+                    _wrapped.Add(wrapped);
+                    int lines = string.IsNullOrEmpty(wrapped) ? 0 : wrapped.Split('\n').Length;
+                    float ih = 19f + lines * 15.8f + 11f;
+                    _itemY.Add(y);
+                    _itemH.Add(ih);
+                    y += ih;
+                }
+                _okRect = new RectangleF(_w - 28f - 108f, y + 8f, 108f, 40f);
+                _h = _okRect.Bottom + 24f;
+            }
+            ClientSize = new Size(Ui.I(_w), Ui.I(_h));
+        }
+
+        private static Item NewItem(string icon, Color tone, string title, string desc)
+        {
+            Item it = new Item();
+            it.Icon = icon;
+            it.Tone = tone;
+            it.Title = title;
+            it.Desc = desc;
+            return it;
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ClassStyle |= 0x20000;
+                return cp;
+            }
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            Ui.SetRoundRegion(this, 16f);
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            DialogChrome.FadeIn(this, 10);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+            g.Clear(Ui.Bg);
+            g.ScaleTransform(Ui.Scale, Ui.Scale);
+
+            Ui.FillRound(g, 0f, 0f, _w, _h, 16f, Color.FromArgb(14, 20, 29));
+            Ui.StrokeRound(g, 0.5f, 0.5f, _w - 1f, _h - 1f, 16f, Ui.BorderStrong, 1f);
+
+            Ui.Pill(g, "WHAT'S NEW", Ui.F(FontKind.Semi, 9.2f), 28f, 20f, Ui.A(Ui.Accent, 20), Ui.Accent, 22f, 10f);
+            Ui.Label(g, "Lumen 1.1", Ui.F(FontKind.Semi, 20f), Ui.Text, 28f, 48f);
+            Ui.Label(g, "Everything added since 1.0 — still local-only, reversible and account-free.", Ui.F(FontKind.Regular, 11.4f), Ui.TextSoft, 28f, 75f);
+
+            bool closeHover = _hoverId == "close";
+            if (closeHover) Ui.FillRound(g, _closeRect.X, _closeRect.Y, _closeRect.Width, _closeRect.Height, 9f, Color.FromArgb(229, 72, 77));
+            Color cf = closeHover ? Color.White : Ui.TextMuted;
+            float ccx = _closeRect.X + _closeRect.Width / 2f, ccy = _closeRect.Y + _closeRect.Height / 2f;
+            using (Pen p = new Pen(cf, 1.4f))
+            {
+                p.StartCap = LineCap.Round; p.EndCap = LineCap.Round;
+                g.DrawLine(p, ccx - 4.5f, ccy - 4.5f, ccx + 4.5f, ccy + 4.5f);
+                g.DrawLine(p, ccx + 4.5f, ccy - 4.5f, ccx - 4.5f, ccy + 4.5f);
+            }
+
+            Font tf = Ui.F(FontKind.Semi, 12.2f);
+            Font df = Ui.F(FontKind.Regular, 10.9f);
+            float textX = 28f + 40f + 12f;
+            for (int i = 0; i < _items.Count; i++)
+            {
+                Item it = _items[i];
+                float iy = _itemY[i];
+                Ui.FillRound(g, 28f, iy, 40f, 40f, 11f, Ui.A(it.Tone, 22));
+                Icons.Draw(g, it.Icon, new RectangleF(28f + 10f, iy + 10f, 20f, 20f), it.Tone);
+                Ui.Label(g, it.Title, tf, Ui.Text, textX, iy - 1f);
+                Ui.Label(g, _wrapped[i], df, Ui.TextMuted, textX, iy + 20f);
+            }
+
+            Font bf = Ui.F(FontKind.Semi, 12.3f);
+            Ui.DrawButton(g, _okRect, "Got it", bf, ButtonStyle.Primary, _hoverId == "primary", _pressId == "primary", true);
+        }
+
+        private string HitControl(PointF p)
+        {
+            if (_okRect.Contains(p)) return "primary";
+            if (_closeRect.Contains(p)) return "close";
+            return "";
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            PointF p = new PointF(e.X / Ui.Scale, e.Y / Ui.Scale);
+            string hit = HitControl(p);
+            if (hit != _hoverId)
+            {
+                _hoverId = hit;
+                Cursor = hit != "" ? Cursors.Hand : Cursors.Default;
+                Invalidate();
+            }
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (_hoverId != "") { _hoverId = ""; Invalidate(); }
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left) return;
+            PointF p = new PointF(e.X / Ui.Scale, e.Y / Ui.Scale);
+            string hit = HitControl(p);
+            if (hit != "")
+            {
+                _pressId = hit;
+                Invalidate();
+                return;
+            }
+            DialogChrome.DragWindow(this);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button != MouseButtons.Left) return;
+            PointF p = new PointF(e.X / Ui.Scale, e.Y / Ui.Scale);
+            string hit = HitControl(p);
+            string press = _pressId;
+            _pressId = "";
+            Invalidate();
+            if (press != "" && hit == press) Close();
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.KeyCode == Keys.Escape || e.KeyCode == Keys.Enter)
+            {
+                DialogResult = DialogResult.OK;
+                Close();
+            }
+        }
+    }
+
+    public enum BackupAction
+    {
+        None,
+        Restore,
+        Delete
+    }
+
+    public sealed class BackupDetailsDialog : Form
+    {
+        private sealed class Row
+        {
+            public int Kind;
+            public string Text;
+            public Color Tone;
+        }
+
+        private const float W = 700f;
+        private const float H = 636f;
+        private const float HeadH = 30f;
+        private const float ItemH = 23f;
+        private readonly BackupSession _session;
+        private readonly List<Row> _rows = new List<Row>();
+        private float _contentH;
+        private float _scroll;
+        private float _maxScroll;
+        private RectangleF _listRect;
+        private RectangleF _viewRect;
+        private RectangleF _restoreRect;
+        private RectangleF _deleteRect;
+        private RectangleF _closeBtnRect;
+        private RectangleF _xRect;
+        private string _hoverId = "";
+        private string _pressId = "";
+        private BackupAction _action = BackupAction.None;
+
+        public BackupAction Action { get { return _action; } }
+
+        public BackupDetailsDialog(BackupSession session)
+        {
+            _session = session;
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.CenterParent;
+            KeyPreview = true;
+            DoubleBuffered = true;
+            BackColor = Ui.Bg;
+            AutoScaleMode = AutoScaleMode.None;
+            MinimizeBox = false;
+            MaximizeBox = false;
+            Text = "Backup details";
+
+            BuildRows();
+            _listRect = new RectangleF(28f, 166f, W - 56f, H - 166f - 78f);
+            _viewRect = new RectangleF(_listRect.X + 1f, _listRect.Y + 36f, _listRect.Width - 2f, _listRect.Height - 38f);
+            _xRect = new RectangleF(W - 28f - 34f, 16f, 34f, 34f);
+            _closeBtnRect = new RectangleF(W - 28f - 92f, H - 56f, 92f, 38f);
+            _deleteRect = new RectangleF(_closeBtnRect.X - 10f - 124f, H - 56f, 124f, 38f);
+            _restoreRect = new RectangleF(_deleteRect.X - 10f - 172f, H - 56f, 172f, 38f);
+            _maxScroll = Math.Max(0f, _contentH - _viewRect.Height + 10f);
+            ClientSize = new Size(Ui.I(W), Ui.I(H));
+        }
+
+        private void AddHead(string text)
+        {
+            Row r = new Row();
+            r.Kind = 0;
+            r.Text = text;
+            _rows.Add(r);
+        }
+
+        private void AddItem(string text, Color tone)
+        {
+            Row r = new Row();
+            r.Kind = 1;
+            r.Text = text;
+            r.Tone = tone;
+            _rows.Add(r);
+        }
+
+        private static string HiveName(RegistryHive hive)
+        {
+            if (hive == RegistryHive.ClassesRoot) return "HKCR";
+            if (hive == RegistryHive.CurrentUser) return "HKCU";
+            if (hive == RegistryHive.LocalMachine) return "HKLM";
+            if (hive == RegistryHive.Users) return "HKU";
+            if (hive == RegistryHive.CurrentConfig) return "HKCC";
+            return hive.ToString();
+        }
+
+        private static string StartTypeName(uint start)
+        {
+            if (start == 0) return "Boot";
+            if (start == 1) return "System";
+            if (start == 2) return "Automatic";
+            if (start == 3) return "Manual";
+            if (start == 4) return "Disabled";
+            return "Type " + start;
+        }
+
+        private static string ShortValue(object value)
+        {
+            if (value == null) return "empty";
+            string s = value as string;
+            if (s != null) return "\"" + (s.Length > 48 ? s.Substring(0, 48) + "…" : s) + "\"";
+            byte[] bytes = value as byte[];
+            if (bytes != null) return "binary (" + bytes.Length + " bytes)";
+            string t = Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? "";
+            return t.Length > 48 ? t.Substring(0, 48) + "…" : t;
+        }
+
+        private static string Count(int n, string one, string many)
+        {
+            return n + " " + (n == 1 ? one : many);
+        }
+
+        private void BuildRows()
+        {
+            if (_session == null) return;
+            if (_session.Tweaks.Count > 0)
+            {
+                AddHead("APPLIED TWEAKS  ·  " + _session.Tweaks.Count);
+                foreach (AppliedTweakRef t in _session.Tweaks)
+                {
+                    string label = !string.IsNullOrEmpty(t.Title) ? t.Title : t.Id;
+                    AddItem(label, Ui.Accent);
+                }
+            }
+            if (_session.Registry.Count > 0)
+            {
+                AddHead("REGISTRY VALUES  ·  " + _session.Registry.Count);
+                foreach (RegistryBackup r in _session.Registry)
+                {
+                    string line = HiveName(r.Hive) + "\\" + r.KeyPath + "  ·  " + (string.IsNullOrEmpty(r.ValueName) ? "(default)" : r.ValueName);
+                    line += "  —  " + (r.Existed ? "was " + ShortValue(r.Value) : "was not set");
+                    AddItem(line, Ui.Blue);
+                }
+            }
+            if (_session.Services.Count > 0)
+            {
+                AddHead("SERVICES  ·  " + _session.Services.Count);
+                foreach (ServiceBackup s in _session.Services)
+                {
+                    AddItem(s.Name + "  —  " + (s.WasRunning ? "was running" : "was stopped") + ", startup " + StartTypeName(s.PreviousStart), Ui.Amber);
+                }
+            }
+            if (_session.Tasks.Count > 0)
+            {
+                AddHead("SCHEDULED TASKS  ·  " + _session.Tasks.Count);
+                foreach (TaskBackup t in _session.Tasks) AddItem(t.Path, Ui.Rose);
+            }
+            if (_session.Power.Count > 0)
+            {
+                AddHead("POWER PLANS  ·  " + _session.Power.Count);
+                foreach (PowerBackup p in _session.Power) AddItem(p.PreviousGuid + "  →  " + p.AppliedGuid, Ui.Green);
+            }
+            if (_session.RemovedApps.Count > 0)
+            {
+                AddHead("REMOVED APPS  ·  " + _session.RemovedApps.Count);
+                foreach (RemovedAppRecord a in _session.RemovedApps)
+                {
+                    AddItem(a.Title + "  —  " + Count(a.Packages, "package removed", "packages removed"), Ui.Violet);
+                }
+            }
+            if (_rows.Count == 0) AddItem("No changes were recorded in this backup.", Ui.TextMuted);
+
+            float h = 0f;
+            for (int i = 0; i < _rows.Count; i++) h += _rows[i].Kind == 0 ? HeadH : ItemH;
+            _contentH = h + 10f;
+        }
+
+        private string BackupStats(BackupSession s)
+        {
+            List<string> parts = new List<string>();
+            if (s.Registry.Count > 0) parts.Add(Count(s.Registry.Count, "registry value", "registry values"));
+            if (s.Services.Count > 0) parts.Add(Count(s.Services.Count, "service", "services"));
+            if (s.Tasks.Count > 0) parts.Add(Count(s.Tasks.Count, "task", "tasks"));
+            if (s.Power.Count > 0) parts.Add(Count(s.Power.Count, "power plan", "power plans"));
+            return parts.Count > 0 ? string.Join("  ·  ", parts.ToArray()) : "No restorable system changes";
+        }
+
+        private bool CanRestore { get { return _session != null && !_session.Reverted && _session.RestorableCount > 0; } }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ClassStyle |= 0x20000;
+                return cp;
+            }
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            Ui.SetRoundRegion(this, 16f);
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            DialogChrome.FadeIn(this, 10);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+            g.Clear(Ui.Bg);
+            g.ScaleTransform(Ui.Scale, Ui.Scale);
+
+            Ui.FillRound(g, 0f, 0f, W, H, 16f, Color.FromArgb(13, 19, 28));
+            Ui.StrokeRound(g, 0.5f, 0.5f, W - 1f, H - 1f, 16f, Ui.BorderStrong, 1f);
+
+            BackupSession s = _session;
+            Color statusColor = s == null ? Ui.TextMuted : (s.Reverted ? Ui.TextMuted : (CanRestore ? Ui.Amber : Ui.Violet));
+            string eyebrow = s == null ? "BACKUP DETAILS" : (s.Reverted ? "BACKUP  ·  RESTORED" : (CanRestore ? "BACKUP  ·  UNDO READY" : "BACKUP  ·  APPS ONLY"));
+            Ui.Label(g, eyebrow, Ui.F(FontKind.Semi, 9.6f), statusColor, 28f, 20f);
+            string title = s == null ? "Backup" : s.Label + "  ·  " + s.Created.ToString("MMM d, yyyy · HH:mm");
+            Ui.Label(g, Ui.Ellipsize(g, title, Ui.F(FontKind.Semi, 19f), W - 28f - 76f - 28f), Ui.F(FontKind.Semi, 19f), Ui.Text, 28f, 38f);
+            string sub = s == null ? "" : "Lumen " + (string.IsNullOrEmpty(s.AppVersion) ? AppPaths.Version : s.AppVersion) + "  ·  " + BackupStats(s) + "  ·  " + Path.GetFileName(s.FilePath ?? "");
+            Ui.Label(g, Ui.Ellipsize(g, sub, Ui.F(FontKind.Regular, 11f), W - 28f - 76f - 28f), Ui.F(FontKind.Regular, 11f), Ui.TextSoft, 28f, 67f);
+
+            bool xHover = _hoverId == "close";
+            if (xHover) Ui.FillRound(g, _xRect.X, _xRect.Y, _xRect.Width, _xRect.Height, 9f, Color.FromArgb(229, 72, 77));
+            Color xf = xHover ? Color.White : Ui.TextMuted;
+            float xcx = _xRect.X + _xRect.Width / 2f, xcy = _xRect.Y + _xRect.Height / 2f;
+            using (Pen p = new Pen(xf, 1.4f))
+            {
+                p.StartCap = LineCap.Round; p.EndCap = LineCap.Round;
+                g.DrawLine(p, xcx - 4.5f, xcy - 4.5f, xcx + 4.5f, xcy + 4.5f);
+                g.DrawLine(p, xcx + 4.5f, xcy - 4.5f, xcx - 4.5f, xcy + 4.5f);
+            }
+
+            // stats strip
+            RectangleF stats = new RectangleF(28f, 96f, W - 56f, 56f);
+            Ui.FillRound(g, stats, 12f, Ui.Card);
+            Ui.StrokeRound(g, stats, 12f, Ui.Border, 1f);
+            int apps = 0;
+            if (s != null) foreach (RemovedAppRecord r in s.RemovedApps) apps += r.Packages;
+            string[] labels = new string[] { "Registry", "Services & tasks", "Power plans", "Apps removed" };
+            string[] values = new string[]
+            {
+                s == null ? "0" : s.Registry.Count.ToString(),
+                s == null ? "0" : (s.Services.Count + s.Tasks.Count).ToString(),
+                s == null ? "0" : s.Power.Count.ToString(),
+                s == null ? "0" : apps.ToString()
+            };
+            Color[] colors = new Color[] { Ui.Blue, Ui.Amber, Ui.Green, Ui.Violet };
+            float colW = stats.Width / 4f;
+            Font vf = Ui.F(FontKind.Semi, 15.5f);
+            for (int i = 0; i < 4; i++)
+            {
+                float cx = stats.X + i * colW + 16f;
+                Ui.Label(g, labels[i], Ui.F(FontKind.Regular, 10f), Ui.TextMuted, cx, stats.Y + 10f);
+                Ui.Label(g, values[i], vf, colors[i], cx, stats.Y + 27f);
+                if (i > 0)
+                {
+                    using (Pen p = new Pen(Color.FromArgb(25, 37, 52), 1f)) g.DrawLine(p, stats.X + i * colW, stats.Y + 12f, stats.X + i * colW, stats.Bottom - 12f);
+                }
+            }
+
+            // scrollable details card
+            Ui.FillRound(g, _listRect, 13f, Ui.CardDeep);
+            Ui.StrokeRound(g, _listRect, 13f, Ui.Border, 1f);
+            Ui.Label(g, "RECORDED CHANGES", Ui.F(FontKind.Semi, 9.6f), Ui.TextMuted, _listRect.X + 18f, _listRect.Y + 13f);
+            Ui.TextCenterXRight(g, _rows.Count + (_rows.Count == 1 ? " entry" : " entries") + (_maxScroll > 0f ? "  ·  scroll for more" : ""), Ui.F(FontKind.Regular, 10.2f), Ui.TextMuted, _listRect.Right - 16f, _listRect.Y + 12f);
+            using (Pen line = new Pen(Color.FromArgb(23, 34, 48), 1f)) g.DrawLine(line, _listRect.X + 1f, _listRect.Y + 34f, _listRect.Right - 1f, _listRect.Y + 34f);
+
+            GraphicsState st = g.Save();
+            g.SetClip(_viewRect, CombineMode.Intersect);
+            float y = _viewRect.Y + 6f - _scroll;
+            Font headFont = Ui.F(FontKind.Semi, 9.4f);
+            Font itemFont = Ui.F(FontKind.Regular, 10.9f);
+            float textMax = _viewRect.Right - 20f - (_listRect.X + 36f);
+            for (int i = 0; i < _rows.Count; i++)
+            {
+                Row r = _rows[i];
+                if (r.Kind == 0)
+                {
+                    y += 6f;
+                    if (y > _viewRect.Y - HeadH && y < _viewRect.Bottom)
+                    {
+                        Ui.Label(g, r.Text, headFont, Ui.TextMuted, _listRect.X + 18f, y + 4f);
+                    }
+                    y += HeadH - 6f;
+                }
+                else
+                {
+                    if (y + ItemH > _viewRect.Y && y < _viewRect.Bottom)
+                    {
+                        if (r.Text != "No changes were recorded in this backup.") Ui.FillCircle(g, _listRect.X + 24f, y + ItemH / 2f, 3.2f, r.Tone);
+                        Ui.TextLeftMiddle(g, Ui.Ellipsize(g, r.Text, itemFont, textMax), itemFont, r.Tone == Ui.TextMuted ? Ui.TextMuted : Ui.TextSoft, _listRect.X + 36f, y + ItemH / 2f);
+                    }
+                    y += ItemH;
+                }
+            }
+            g.Restore(st);
+
+            if (_maxScroll > 0f && _viewRect.Height > 0f)
+            {
+                float ratio = Math.Min(1f, _viewRect.Height / (_contentH + 10f));
+                float thumbH = Math.Max(28f, (_viewRect.Height - 8f) * ratio);
+                float trackY = _viewRect.Y + 2f;
+                float thumbY = trackY + (_viewRect.Height - 8f - thumbH) * (_scroll / _maxScroll);
+                Ui.FillRound(g, _listRect.Right - 12f, thumbY, 5f, thumbH, 2.5f, Color.FromArgb(84, 178, 196, 220));
+            }
+
+            // footer
+            using (Pen line2 = new Pen(Color.FromArgb(23, 34, 48), 1f)) g.DrawLine(line2, 28f, H - 66f, W - 28f, H - 66f);
+            Font bf = Ui.F(FontKind.Semi, 11.8f);
+            Ui.DrawButton(g, _restoreRect, "Restore this backup", bf, ButtonStyle.Primary,
+                _hoverId == "restore", _pressId == "restore", CanRestore);
+            Ui.DrawButton(g, _deleteRect, "Delete backup", bf, ButtonStyle.Danger,
+                _hoverId == "delete", _pressId == "delete", s != null);
+            Ui.DrawButton(g, _closeBtnRect, "Close", bf, ButtonStyle.Secondary,
+                _hoverId == "cancel", _pressId == "cancel", true);
+        }
+
+        private string HitControl(PointF p)
+        {
+            if (_xRect.Contains(p)) return "close";
+            if (CanRestore && _restoreRect.Contains(p)) return "restore";
+            if (_session != null && _deleteRect.Contains(p)) return "delete";
+            if (_closeBtnRect.Contains(p)) return "cancel";
+            return "";
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            PointF p = new PointF(e.X / Ui.Scale, e.Y / Ui.Scale);
+            string hit = HitControl(p);
+            if (hit != _hoverId)
+            {
+                _hoverId = hit;
+                Cursor = hit != "" ? Cursors.Hand : Cursors.Default;
+                Invalidate();
+            }
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (_hoverId != "") { _hoverId = ""; Invalidate(); }
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left) return;
+            PointF p = new PointF(e.X / Ui.Scale, e.Y / Ui.Scale);
+            string hit = HitControl(p);
+            if (hit != "")
+            {
+                _pressId = hit;
+                Invalidate();
+                return;
+            }
+            DialogChrome.DragWindow(this);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (e.Button != MouseButtons.Left) return;
+            PointF p = new PointF(e.X / Ui.Scale, e.Y / Ui.Scale);
+            string hit = HitControl(p);
+            string press = _pressId;
+            _pressId = "";
+            Invalidate();
+            if (press == "" || press != hit) return;
+            if (press == "restore") { _action = BackupAction.Restore; Close(); }
+            else if (press == "delete") { _action = BackupAction.Delete; Close(); }
+            else Close();
+        }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            base.OnMouseWheel(e);
+            if (_maxScroll <= 0f) return;
+            _scroll = Math.Max(0f, Math.Min(_maxScroll, _scroll - (e.Delta / 120f) * 92f));
+            Invalidate();
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.KeyCode == Keys.Escape || e.KeyCode == Keys.Enter)
+            {
+                _action = BackupAction.None;
+                Close();
+            }
         }
     }
 }

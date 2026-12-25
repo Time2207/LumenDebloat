@@ -4,6 +4,9 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Security;
 using System.Security.Principal;
@@ -18,7 +21,7 @@ namespace Lumen
     public static class AppPaths
     {
         public const string ProductName = "Lumen Debloat";
-        public const string Version = "1.0.0";
+        public const string Version = "1.1.0";
 
         public static string DataDir
         {
@@ -149,6 +152,7 @@ namespace Lumen
         public bool InClean;
         public bool InBalanced;
         public bool InDeep;
+        public bool InGaming;
         public int MinBuild;
         public List<ChangeDef> Changes = new List<ChangeDef>();
 
@@ -162,6 +166,7 @@ namespace Lumen
             if (preset == "clean") return InClean;
             if (preset == "balanced") return InBalanced;
             if (preset == "deep") return InDeep;
+            if (preset == "gaming") return InGaming;
             return false;
         }
     }
@@ -891,6 +896,8 @@ namespace Lumen
 
         public BackupSession Load(string path)
         {
+            if (string.IsNullOrEmpty(path)) throw new ArgumentException("A backup path is required.");
+            if (!File.Exists(path)) throw new FileNotFoundException("The backup file could not be found.", path);
             XmlReaderSettings readerSettings = new XmlReaderSettings();
             readerSettings.DtdProcessing = DtdProcessing.Prohibit;
             readerSettings.XmlResolver = null;
@@ -1028,6 +1035,20 @@ namespace Lumen
                 }
             }
             return list;
+        }
+
+        public bool Delete(BackupSession session)
+        {
+            if (session == null || string.IsNullOrEmpty(session.FilePath)) return false;
+            try
+            {
+                if (File.Exists(session.FilePath)) File.Delete(session.FilePath);
+                return !File.Exists(session.FilePath);
+            }
+            catch
+            {
+                return false;
+            }
         }
     }
 
@@ -1939,6 +1960,10 @@ namespace Lumen
             new CleanupTarget { Id = "windows-temp", Title = "Windows Temp folder", Description = "System-wide temporary files in C:\\Windows\\Temp. Locked files are skipped.", DefaultSelected = true },
             new CleanupTarget { Id = "crash-dumps", Title = "Crash dumps and memory dumps", Description = "Diagnostic crash files from your account and C:\\Windows\\Minidump.", DefaultSelected = true },
             new CleanupTarget { Id = "thumb-cache", Title = "Thumbnail and icon cache", Description = "Rebuildable Explorer image caches. Locked cache files are skipped.", DefaultSelected = true },
+            new CleanupTarget { Id = "d3d-cache", Title = "DirectX shader cache", Description = "Compiled shader cache that graphics drivers and games rebuild automatically.", DefaultSelected = true },
+            new CleanupTarget { Id = "wer-reports", Title = "Windows Error Reporting archive", Description = "Archived application crash reports and queued error reports.", DefaultSelected = true },
+            new CleanupTarget { Id = "do-cache", Title = "Delivery Optimization cache", Description = "Downloaded Windows Update pieces cached for peer-to-peer delivery. Windows refills it as needed.", DefaultSelected = true },
+            new CleanupTarget { Id = "update-cache", Title = "Windows Update download cache", Description = "Downloaded Windows Update packages. Skip this while updates are installing or pending a restart.", DefaultSelected = false },
             new CleanupTarget { Id = "recycle-bin", Title = "Recycle Bin", Description = "Permanently empties the Recycle Bin for all drives.", DefaultSelected = false }
         };
 
@@ -1980,6 +2005,15 @@ namespace Lumen
                     else if (id == "thumb-cache")
                     {
                         ScanCacheFiles(out bytes, out files);
+                    }
+                    else if (id == "d3d-cache" || id == "wer-reports" || id == "do-cache" || id == "update-cache")
+                    {
+                        foreach (string dir in GetExtraDirs(id))
+                        {
+                            long b; int f;
+                            DirectoryCleaner.Measure(dir, out b, out f);
+                            bytes += b; files += f;
+                        }
                     }
                     else if (id == "recycle-bin")
                     {
@@ -2039,6 +2073,15 @@ namespace Lumen
                             DirectoryCleaner.TryDeleteFile(file, ref bytes, ref files);
                         }
                     }
+                    else if (id == "d3d-cache" || id == "wer-reports" || id == "do-cache" || id == "update-cache")
+                    {
+                        foreach (string dir in GetExtraDirs(id))
+                        {
+                            long b; int f;
+                            DirectoryCleaner.Clean(dir, out b, out f);
+                            bytes += b; files += f;
+                        }
+                    }
                     else if (id == "recycle-bin")
                     {
                         SHQUERYRBINFO info = new SHQUERYRBINFO();
@@ -2068,6 +2111,38 @@ namespace Lumen
                 list.Add(item);
             }
             return list;
+        }
+
+        private static string[] GetExtraDirs(string id)
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            string programData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+            if (id == "d3d-cache")
+            {
+                return new string[] { Path.Combine(local, "D3DSCache") };
+            }
+            if (id == "wer-reports")
+            {
+                string[] names = new string[] { "ReportArchive", "ReportQueue", "Temp" };
+                List<string> dirs = new List<string>();
+                foreach (string n in names) dirs.Add(Path.Combine(local, @"Microsoft\Windows\WER", n));
+                foreach (string n in names) dirs.Add(Path.Combine(programData, @"Microsoft\Windows\WER", n));
+                return dirs.ToArray();
+            }
+            if (id == "do-cache")
+            {
+                return new string[]
+                {
+                    Path.Combine(win, @"SoftwareDistribution\DeliveryOptimization"),
+                    Path.Combine(win, @"ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization")
+                };
+            }
+            if (id == "update-cache")
+            {
+                return new string[] { Path.Combine(win, @"SoftwareDistribution\Download") };
+            }
+            return new string[0];
         }
 
         private static IEnumerable<string> GetCacheFiles()
@@ -2317,6 +2392,326 @@ namespace Lumen
         }
     }
 
+    public sealed class ProfileData
+    {
+        public string Preset = "custom";
+        public List<string> Tweaks = new List<string>();
+        public List<string> Apps = new List<string>();
+        public List<string> Cleanup = new List<string>();
+        public string AppVersion = "";
+    }
+
+    public static class ProfileService
+    {
+        public static string Export(string preset, IEnumerable<string> tweakIds, IEnumerable<string> appIds, IEnumerable<string> cleanupIds)
+        {
+            XElement root = new XElement("LumenProfile",
+                new XAttribute("version", "1"),
+                new XAttribute("app", AppPaths.Version),
+                new XAttribute("preset", string.IsNullOrEmpty(preset) ? "custom" : preset));
+            XElement tweaks = new XElement("Tweaks");
+            if (tweakIds != null)
+            {
+                foreach (string id in tweakIds) if (!string.IsNullOrEmpty(id)) tweaks.Add(new XElement("Id", new XAttribute("id", id)));
+            }
+            root.Add(tweaks);
+            XElement apps = new XElement("Apps");
+            if (appIds != null)
+            {
+                foreach (string id in appIds) if (!string.IsNullOrEmpty(id)) apps.Add(new XElement("Id", new XAttribute("id", id)));
+            }
+            root.Add(apps);
+            XElement cleanup = new XElement("Cleanup");
+            if (cleanupIds != null)
+            {
+                foreach (string id in cleanupIds) if (!string.IsNullOrEmpty(id)) cleanup.Add(new XElement("Id", new XAttribute("id", id)));
+            }
+            root.Add(cleanup);
+            XDocument doc = new XDocument(new XDeclaration("1.0", "utf-8", null), root);
+            return doc.ToString();
+        }
+
+        public static ProfileData Import(string xml)
+        {
+            if (string.IsNullOrEmpty(xml)) throw new InvalidDataException("The profile file is empty.");
+            XDocument doc;
+            try
+            {
+                XmlReaderSettings readerSettings = new XmlReaderSettings();
+                readerSettings.DtdProcessing = DtdProcessing.Prohibit;
+                readerSettings.XmlResolver = null;
+                using (StringReader sr = new StringReader(xml))
+                using (XmlReader reader = XmlReader.Create(sr, readerSettings))
+                {
+                    doc = XDocument.Load(reader);
+                }
+            }
+            catch (XmlException)
+            {
+                throw new InvalidDataException("The file is not a valid Lumen profile.");
+            }
+            XElement root = doc.Root;
+            if (root == null || root.Name.LocalName != "LumenProfile") throw new InvalidDataException("The file is not a valid Lumen profile.");
+
+            ProfileData data = new ProfileData();
+            string preset = Attr(root, "preset") ?? "custom";
+            if (preset != "clean" && preset != "balanced" && preset != "deep" && preset != "gaming") preset = "custom";
+            data.Preset = preset;
+            data.AppVersion = Attr(root, "app") ?? "";
+
+            XElement tweaks = root.Element("Tweaks");
+            if (tweaks != null)
+            {
+                foreach (XElement e in tweaks.Elements("Id"))
+                {
+                    TweakDef t = Catalog.FindTweak(Attr(e, "id"));
+                    if (t != null && !data.Tweaks.Contains(t.Id)) data.Tweaks.Add(t.Id);
+                }
+            }
+            XElement apps = root.Element("Apps");
+            if (apps != null)
+            {
+                foreach (XElement e in apps.Elements("Id"))
+                {
+                    AppDef a = Catalog.FindApp(Attr(e, "id"));
+                    if (a != null && !data.Apps.Contains(a.Id)) data.Apps.Add(a.Id);
+                }
+            }
+            XElement cleanup = root.Element("Cleanup");
+            if (cleanup != null)
+            {
+                foreach (XElement e in cleanup.Elements("Id"))
+                {
+                    string id = Attr(e, "id");
+                    if (CleanupService.FindTarget(id) != null && !data.Cleanup.Contains(id)) data.Cleanup.Add(id);
+                }
+            }
+            return data;
+        }
+
+        private static string Attr(XElement e, string name)
+        {
+            XAttribute a = e.Attribute(name);
+            return a == null ? null : a.Value;
+        }
+    }
+
+    public sealed class StartupEntry
+    {
+        public string Name;
+        public string Command;
+        public string Source;
+    }
+
+    public static class StartupInspector
+    {
+        public static List<StartupEntry> Read()
+        {
+            List<StartupEntry> list = new List<StartupEntry>();
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            ReadRunKey(RegistryHive.CurrentUser, RegistryView.Registry64, @"Software\Microsoft\Windows\CurrentVersion\Run", "Registry · current user", list, seen);
+            ReadRunKey(RegistryHive.LocalMachine, RegistryView.Registry64, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", "Registry · all users", list, seen);
+            ReadRunKey(RegistryHive.LocalMachine, RegistryView.Registry32, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", "Registry · all users (32-bit)", list, seen);
+            ReadFolder(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "Startup folder", list, seen);
+            ReadFolder(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup), "Common startup folder", list, seen);
+            list.Sort(delegate(StartupEntry a, StartupEntry b) { return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase); });
+            return list;
+        }
+
+        private static void ReadRunKey(RegistryHive hive, RegistryView view, string path, string source, List<StartupEntry> list, HashSet<string> seen)
+        {
+            try
+            {
+                using (RegistryKey baseKey = RegistryKey.OpenBaseKey(hive, view))
+                using (RegistryKey key = baseKey.OpenSubKey(path, false))
+                {
+                    if (key == null) return;
+                    foreach (string name in key.GetValueNames())
+                    {
+                        if (string.IsNullOrEmpty(name)) continue;
+                        string cmd = "";
+                        try { cmd = Convert.ToString(key.GetValue(name), CultureInfo.InvariantCulture) ?? ""; }
+                        catch { }
+                        Add(list, seen, name, cmd, source);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static void ReadFolder(string dir, string source, List<StartupEntry> list, HashSet<string> seen)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+                foreach (string file in Directory.GetFiles(dir))
+                {
+                    string name = Path.GetFileName(file);
+                    if (string.IsNullOrEmpty(name) || string.Equals(name, "desktop.ini", StringComparison.OrdinalIgnoreCase)) continue;
+                    try
+                    {
+                        if ((File.GetAttributes(file) & FileAttributes.Hidden) != 0) continue;
+                    }
+                    catch { }
+                    Add(list, seen, Path.GetFileNameWithoutExtension(file), file, source);
+                }
+            }
+            catch { }
+        }
+
+        private static void Add(List<StartupEntry> list, HashSet<string> seen, string name, string command, string source)
+        {
+            if (!seen.Add(name + "|" + source)) return;
+            StartupEntry e = new StartupEntry();
+            e.Name = name;
+            e.Command = command;
+            e.Source = source;
+            list.Add(e);
+        }
+    }
+
+    public sealed class AdapterInfo
+    {
+        public string Name;
+        public string Type;
+        public string Address;
+        public string Gateway;
+        public string Dns;
+        public long SpeedMbps;
+        public bool Wifi;
+    }
+
+    public static class NetworkInspector
+    {
+        public static List<AdapterInfo> Snapshot()
+        {
+            List<AdapterInfo> list = new List<AdapterInfo>();
+            try
+            {
+                foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    try
+                    {
+                        if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                        if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback || ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
+                        IPInterfaceProperties props = ni.GetIPProperties();
+                        string address = "";
+                        foreach (UnicastIPAddressInformation ua in props.UnicastAddresses)
+                        {
+                            if (ua.Address.AddressFamily == AddressFamily.InterNetwork) { address = ua.Address.ToString(); break; }
+                        }
+                        if (address.Length == 0) continue;
+                        string gateway = "";
+                        foreach (GatewayIPAddressInformation gw in props.GatewayAddresses)
+                        {
+                            if (gw.Address.AddressFamily == AddressFamily.InterNetwork) { gateway = gw.Address.ToString(); break; }
+                        }
+                        List<string> dnsList = new List<string>();
+                        foreach (IPAddress d in props.DnsAddresses)
+                        {
+                            if (d.AddressFamily == AddressFamily.InterNetwork) dnsList.Add(d.ToString());
+                        }
+                        AdapterInfo a = new AdapterInfo();
+                        a.Name = string.IsNullOrEmpty(ni.Name) ? ni.Description : ni.Name;
+                        a.Wifi = ni.NetworkInterfaceType == NetworkInterfaceType.Wireless80211;
+                        a.Type = a.Wifi ? "Wi-Fi" : ((ni.NetworkInterfaceType == NetworkInterfaceType.Ethernet || ni.NetworkInterfaceType == NetworkInterfaceType.GigabitEthernet || ni.NetworkInterfaceType == NetworkInterfaceType.FastEthernetT) ? "Ethernet" : "Network");
+                        a.Address = address;
+                        a.Gateway = gateway;
+                        a.Dns = string.Join(", ", dnsList.ToArray());
+                        try { a.SpeedMbps = ni.Speed > 0 ? ni.Speed / 1000000L : 0L; }
+                        catch { }
+                        list.Add(a);
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+            return list;
+        }
+    }
+
+    public static class SystemState
+    {
+        public static bool PendingReboot()
+        {
+            if (KeyExists(RegistryHive.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending")) return true;
+            if (KeyExists(RegistryHive.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootInProgress")) return true;
+            if (KeyExists(RegistryHive.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired")) return true;
+            if (ValueExists(RegistryHive.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Session Manager", "PendingFileRenameOperations")) return true;
+            return false;
+        }
+
+        public static string ReadGpuName()
+        {
+            try
+            {
+                using (RegistryKey baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+                using (RegistryKey cls = baseKey.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}", false))
+                {
+                    if (cls != null)
+                    {
+                        string best = null;
+                        foreach (string sub in cls.GetSubKeyNames())
+                        {
+                            if (string.IsNullOrEmpty(sub) || !char.IsDigit(sub[0])) continue;
+                            try
+                            {
+                                using (RegistryKey k = cls.OpenSubKey(sub, false))
+                                {
+                                    if (k == null) continue;
+                                    string desc = k.GetValue("DriverDesc") as string;
+                                    if (string.IsNullOrEmpty(desc)) continue;
+                                    desc = desc.Trim();
+                                    bool virtualAdapter = desc.IndexOf("Basic Display", StringComparison.OrdinalIgnoreCase) >= 0
+                                        || desc.IndexOf("Remote Display", StringComparison.OrdinalIgnoreCase) >= 0
+                                        || desc.IndexOf("Indirect Display", StringComparison.OrdinalIgnoreCase) >= 0;
+                                    if (!virtualAdapter) return desc;
+                                    if (best == null) best = desc;
+                                }
+                            }
+                            catch { }
+                        }
+                        if (!string.IsNullOrEmpty(best)) return best;
+                    }
+                }
+            }
+            catch { }
+            return "Graphics adapter";
+        }
+
+        private static bool KeyExists(RegistryHive hive, string path)
+        {
+            try
+            {
+                using (RegistryKey baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64))
+                using (RegistryKey key = baseKey.OpenSubKey(path, false))
+                {
+                    return key != null;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool ValueExists(RegistryHive hive, string path, string name)
+        {
+            try
+            {
+                using (RegistryKey baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64))
+                using (RegistryKey key = baseKey.OpenSubKey(path, false))
+                {
+                    return key != null && key.GetValue(name, null) != null;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
+
     public static class SystemReport
     {
         [DllImport("kernel32.dll")]
@@ -2327,6 +2722,7 @@ namespace Lumen
         {
             StringBuilder sb = new StringBuilder();
             sb.AppendLine(AppPaths.ProductName + "  ·  System report");
+            sb.AppendLine("App version: " + AppPaths.Version);
             sb.AppendLine("Generated: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture));
             sb.AppendLine();
             sb.AppendLine("SYSTEM");
@@ -2335,10 +2731,12 @@ namespace Lumen
             sb.AppendLine("  Device name      : " + Environment.MachineName);
             sb.AppendLine("  User             : " + Environment.UserName + (Elevation.IsAdministrator() ? "  (administrator)" : "  (standard user)"));
             sb.AppendLine("  Processor        : " + ReadCpuName() + "  ·  " + Environment.ProcessorCount + " logical processors");
+            sb.AppendLine("  Graphics         : " + SystemState.ReadGpuName());
             ulong total, avail;
             MemoryOptimizer.ReadMemory(out total, out avail);
             sb.AppendLine("  Memory           : " + ByteFormat.Format((long)Math.Min(total, (ulong)long.MaxValue)) + " total  ·  " + ByteFormat.Format((long)Math.Min(avail, (ulong)long.MaxValue)) + " available");
             sb.AppendLine("  Uptime           : " + UptimeText());
+            sb.AppendLine("  Restart pending  : " + (SystemState.PendingReboot() ? "Yes — restart to finish pending changes" : "No"));
             sb.AppendLine();
             sb.AppendLine("STORAGE");
             bool anyDrive = false;
@@ -2361,6 +2759,36 @@ namespace Lumen
             if (!anyDrive) sb.AppendLine("  No fixed drives reported.");
             sb.AppendLine();
 
+            sb.AppendLine("NETWORK");
+            List<AdapterInfo> adapters = NetworkInspector.Snapshot();
+            if (adapters.Count == 0)
+            {
+                sb.AppendLine("  No active network adapters reported.");
+            }
+            else
+            {
+                foreach (AdapterInfo a in adapters)
+                {
+                    string extra = "";
+                    if (a.Gateway.Length > 0) extra += "  ·  gateway " + a.Gateway;
+                    if (a.SpeedMbps > 0) extra += "  ·  " + a.SpeedMbps + " Mbps";
+                    if (a.Dns.Length > 0) extra += "  ·  DNS " + a.Dns;
+                    sb.AppendLine("  " + a.Name + "  (" + a.Type + ")  ·  " + a.Address + extra);
+                }
+            }
+            sb.AppendLine();
+            sb.AppendLine("STARTUP APPS");
+            List<StartupEntry> startup = StartupInspector.Read();
+            sb.AppendLine("  Enabled startup entries : " + startup.Count);
+            int shownStartup = 0;
+            foreach (StartupEntry se in startup)
+            {
+                if (shownStartup >= 10) break;
+                sb.AppendLine("    - " + se.Name + "  (" + se.Source + ")");
+                shownStartup++;
+            }
+            sb.AppendLine();
+
             HashSet<string> selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (selectedTweakIds != null) foreach (string id in selectedTweakIds) selected.Add(id);
             int applicable = 0;
@@ -2368,7 +2796,7 @@ namespace Lumen
             sb.AppendLine("PLAN");
             sb.AppendLine("  Preset                : " + Catalog.PresetLabel(presetKey ?? "custom"));
             sb.AppendLine("  Tweaks selected       : " + selected.Count + " of " + applicable + " applicable");
-            string[] groups = new string[] { "privacy", "performance" };
+            string[] groups = new string[] { "privacy", "performance", "gaming" };
             foreach (string group in groups)
             {
                 List<TweakDef> chosen = new List<TweakDef>();

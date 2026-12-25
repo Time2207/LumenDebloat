@@ -44,12 +44,15 @@ namespace Lumen
             if (preset == "clean") return "Clean Start";
             if (preset == "balanced") return "Balanced";
             if (preset == "deep") return "Deep Trim";
+            if (preset == "gaming") return "Gaming";
             return "Custom";
         }
 
         public static string GroupLabel(string group)
         {
-            return group == "privacy" ? "Privacy" : "Performance";
+            if (group == "privacy") return "Privacy";
+            if (group == "gaming") return "Gaming";
+            return "Performance";
         }
 
         public static List<string> SectionsForGroup(string group)
@@ -82,6 +85,12 @@ namespace Lumen
         private static TweakDef Win11(TweakDef t)
         {
             t.MinBuild = 22000;
+            return t;
+        }
+
+        private static TweakDef Gaming(TweakDef t)
+        {
+            t.InGaming = true;
             return t;
         }
 
@@ -249,6 +258,67 @@ namespace Lumen
                 TweakRisk.Recommended, true, true, true,
                 Lm(@"SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization", "DODownloadMode", 0)));
 
+            list.Add(Tweak("search-highlights", "privacy", "Data & personalization",
+                "Turn off search highlights",
+                "Remove the search highlights illustration and rotating tips from the Windows search box on Windows 10 and Windows 11.",
+                TweakRisk.Recommended, true, true, true,
+                Cu(@"Software\Microsoft\Windows\CurrentVersion\SearchSettings", "IsDynamicSearchBoxEnabled", 0),
+                Lm(@"SOFTWARE\Policies\Microsoft\Windows\Windows Search", "EnableDynamicContentInWSB", 0)));
+
+            list.Add(Tweak("ceip", "privacy", "Telemetry & diagnostics",
+                "Disable CEIP data collection",
+                "Turn off the Customer Experience Improvement Program so Windows stops collecting usage and reliability statistics for Microsoft.",
+                TweakRisk.Recommended, true, true, true,
+                Lm(@"SOFTWARE\Policies\Microsoft\SQMClient\Windows", "CEIPEnable", 0),
+                Lm(@"SOFTWARE\Microsoft\SQMClient\Windows", "CEIPEnable", 0)));
+
+            list.Add(Tweak("compat-telemetry", "privacy", "Telemetry & diagnostics",
+                "Turn off compatibility telemetry",
+                "Stop the Application Compatibility Inventory and Program Compatibility Assistant from collecting app usage data.",
+                TweakRisk.Optional, false, false, true,
+                Lm(@"SOFTWARE\Policies\Microsoft\Windows\AppCompat", "DisableInventory", 1),
+                Lm(@"SOFTWARE\Policies\Microsoft\Windows\AppCompat", "DisablePCA", 1)));
+
+            list.Add(Tweak("ink-workspace", "privacy", "Data & personalization",
+                "Disable Windows Ink Workspace",
+                "Hide the Windows Ink Workspace and its suggested apps. Pen input, drawing in apps and the touch keyboard keep working.",
+                TweakRisk.Optional, false, false, true,
+                Lm(@"SOFTWARE\Policies\Microsoft\WindowsInkWorkspace", "AllowWindowsInkWorkspace", 0),
+                Lm(@"SOFTWARE\Policies\Microsoft\WindowsInkWorkspace", "AllowSuggestedAppsInWindowsInkWorkspace", 0)));
+
+            list.Add(Tweak("start-suggestions", "privacy", "Data & personalization",
+                "Trim Start and lock screen suggestions",
+                "Turn off the welcome experience, lock screen tips and overlays, preinstalled app suggestions and Windows 11 Start recommendations.",
+                TweakRisk.Optional, false, true, true,
+                Cu(@"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "SubscribedContent-310093Enabled", 0),
+                Cu(@"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "SubscribedContent-338387Enabled", 0),
+                Cu(@"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "RotatingLockScreenOverlayEnabled", 0),
+                Cu(@"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "OemPreInstalledAppsEnabled", 0),
+                Cu(@"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "PreInstalledAppsEnabled", 0),
+                Cu(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "Start_IrisRecommendations", 0)));
+
+            list.Add(Tweak("cortana-policy", "privacy", "Data & personalization",
+                "Disable Cortana",
+                "Disable the Cortana assistant with policy and user settings. The search box itself keeps working for local files and apps.",
+                TweakRisk.Optional, false, false, true,
+                Lm(@"SOFTWARE\Policies\Microsoft\Windows\Windows Search", "AllowCortana", 0),
+                Cu(@"Software\Microsoft\Windows\CurrentVersion\Search", "AllowCortana", 0)));
+
+            list.Add(Tweak("wifi-sense", "privacy", "Network & delivery",
+                "Turn off Wi-Fi Sense sharing",
+                "Stop Wi-Fi Sense hotspot reporting and automatic sharing of Wi-Fi credentials through Microsoft's connect service.",
+                TweakRisk.Optional, false, false, true,
+                Lm(@"SOFTWARE\Microsoft\PolicyManager\default\WiFi\AllowWiFiHotSpotReporting", "value", 0),
+                Lm(@"SOFTWARE\Microsoft\PolicyManager\default\WiFi\AllowAutoConnectToWiFiSenseHotspots", "value", 0),
+                Lm(@"SOFTWARE\Microsoft\WcmSvc\wifinetworkmanager\config", "AutoConnectAllowedOem", 0)));
+
+            list.Add(Tweak("remote-assist", "privacy", "Network & delivery",
+                "Disable Remote Assistance",
+                "Block incoming Remote Assistance invitations so nobody can connect to this PC through Windows Remote Assistance.",
+                TweakRisk.Advanced, false, false, true,
+                Lm(@"SYSTEM\CurrentControlSet\Control\Remote Assistance", "fAllowToGetHelp", 0),
+                Lm(@"SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services", "fAllowToGetHelp", 0)));
+
             const string MM = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile";
             const string GAMES = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games";
 
@@ -380,6 +450,94 @@ namespace Lumen
                 TweakRisk.Advanced, false, false, true,
                 Lm(@"SYSTEM\CurrentControlSet\Control\Power\PowerThrottling", "PowerThrottlingOff", 1)));
 
+            list.Add(Tweak("ntfs-tuning", "performance", "Storage & maintenance",
+                "Tune NTFS for faster file access",
+                "Disable NTFS last-access timestamps and 8.3 short file names for less disk write overhead on modern drives.",
+                TweakRisk.Optional, false, true, true,
+                Lm(@"SYSTEM\CurrentControlSet\Control\FileSystem", "NtfsDisableLastAccessUpdate", 1),
+                Lm(@"SYSTEM\CurrentControlSet\Control\FileSystem", "NtfsDisable8dot3NameCreation", 1)));
+
+            list.Add(Tweak("prefetch-off", "performance", "Storage & maintenance",
+                "Disable prefetching",
+                "Stop Windows prefetching and Superfetch file data into memory. Best used together with disabling SysMain on SSDs.",
+                TweakRisk.Advanced, false, false, true,
+                Lm(@"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters", "EnablePrefetcher", 0),
+                Lm(@"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters", "EnableSuperfetch", 0)));
+
+            list.Add(Tweak("maintenance-off", "performance", "Storage & maintenance",
+                "Disable automatic maintenance",
+                "Disable the scheduled Automatic Maintenance window so Windows does not run background tasks on its own schedule.",
+                TweakRisk.Advanced, false, false, true,
+                Lm(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\Maintenance", "MaintenanceDisabled", 1)));
+
+            list.Add(Tweak("aero-shake", "performance", "Responsiveness & interface",
+                "Turn off Aero Shake",
+                "Stop shaking a window with the mouse from minimizing every other window. The rest of window snapping keeps working.",
+                TweakRisk.Optional, false, false, true,
+                Cu(@"Software\Policies\Microsoft\Windows\Explorer", "NoWindowMinimizingShortcuts", 1)));
+
+            list.Add(Tweak("hibernation-off", "performance", "Power & legacy services",
+                "Disable hibernation",
+                "Turn off hibernation to reclaim disk space. Fast Startup also stops working until hibernation is enabled again.",
+                TweakRisk.Advanced, false, false, true,
+                Lm(@"SYSTEM\CurrentControlSet\Control\Power", "HibernateEnabled", 0),
+                Lm(@"SYSTEM\CurrentControlSet\Control\Power", "HibernateEnabledDefault", 0)));
+
+            list.Add(Tweak("fast-startup", "performance", "Power & legacy services",
+                "Disable Fast Startup",
+                "Disable Fast Startup so shutdown fully closes apps and sessions. Boot may take slightly longer on mechanical drives.",
+                TweakRisk.Optional, false, false, true,
+                Lm(@"SYSTEM\CurrentControlSet\Control\Session Manager\Power", "HiberbootEnabled", 0)));
+
+            list.Add(Gaming(Tweak("game-mode", "gaming", "Game Mode & capture",
+                "Enable Game Mode",
+                "Keep Windows Game Mode on so the scheduler gives games priority and reduces background interruptions while playing.",
+                TweakRisk.Recommended, false, false, true,
+                Cu(@"Software\Microsoft\GameBar", "AutoGameModeEnabled", 1),
+                Cu(@"Software\Microsoft\GameBar", "AllowAutoGameMode", 1))));
+
+            list.Add(Gaming(Tweak("gamedvr-tips", "gaming", "Game Mode & capture",
+                "Hide Game Bar tips on launch",
+                "Stop Game Bar tips and the welcome panel from appearing when a game starts or when you open Game Bar with Win+G.",
+                TweakRisk.Optional, false, false, true,
+                Cu(@"Software\Microsoft\Windows\CurrentVersion\GameDVR", "ShowStartupPanel", 0),
+                Cu(@"Software\Microsoft\GameBar", "ShowStartupPanel", 0))));
+
+            TweakDef hags = Gaming(Tweak("hags", "gaming", "Graphics & latency",
+                "Enable GPU hardware scheduling",
+                "Enable Hardware-Accelerated GPU Scheduling for lower latency on supported graphics cards. Unsupported GPUs ignore it.",
+                TweakRisk.Optional, false, false, true,
+                Lm(@"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode", 2)));
+            hags.MinBuild = 19041;
+            list.Add(hags);
+
+            list.Add(Gaming(Tweak("fullscreen-opt", "gaming", "Graphics & latency",
+                "Disable fullscreen optimizations",
+                "Skip the Windows fullscreen optimization layer for games using exclusive fullscreen behavior. Some games may prefer it on.",
+                TweakRisk.Optional, false, false, true,
+                Cu(@"System\GameConfigStore", "GameDVR_FSEBehaviorMode", 2),
+                Cu(@"System\GameConfigStore", "GameDVR_HonorUserFSEBehaviorMode", 1),
+                Cu(@"System\GameConfigStore", "GameDVR_DXGIHonorFSEWindowsCompatible", 1),
+                Cu(@"System\GameConfigStore", "GameDVR_EFSEFeatureFlags", 0))));
+
+            list.Add(Tweak("xbox-services", "gaming", "Background load",
+                "Disable Xbox background services",
+                "Disable Xbox sign-in, save, input and networking services plus their task. Game Pass and Xbox sign-in will not work.",
+                TweakRisk.Advanced, false, false, true,
+                ChangeDef.Service("XblAuthManager"),
+                ChangeDef.Service("XblGameSave"),
+                ChangeDef.Service("XboxGipSvc"),
+                ChangeDef.Service("XboxNetApiSvc"),
+                ChangeDef.ScheduledTask(@"\Microsoft\Windows\XblGameSave\XblGameSaveTask")));
+
+            foreach (string gamingId in new string[] { "game-dvr", "foreground-priority", "mouse-accel", "menu-delay", "startup-delay", "power-plan", "power-throttling" })
+            {
+                foreach (TweakDef t in list)
+                {
+                    if (t.Id == gamingId) { t.InGaming = true; break; }
+                }
+            }
+
             return list;
         }
 
@@ -433,6 +591,15 @@ namespace Lumen
             list.Add(App("Microsoft.BingSports", "MSN Sports", "S", 1, "Legacy sports scores and news app on Windows 10."));
             list.Add(App("Microsoft.WindowsAlarms", "Alarms & Clock", "A", 0, "Alarms, timers, stopwatch and world clock."));
             list.Add(App("Microsoft.Todos", "Microsoft To Do", "T", 2, "Task list app that can sync with a Microsoft account."));
+            list.Add(App("Microsoft.Copilot", "Copilot", "C", 5, "Preinstalled Copilot assistant app on newer Windows 11 builds."));
+            list.Add(App("MicrosoftCorporationII.QuickAssist", "Quick Assist", "Q", 0, "Remote assistance app. You can still download it from the Store."));
+            list.Add(App("MicrosoftCorporationII.MicrosoftFamily", "Microsoft Family", "F", 1, "Family safety app on Windows 11."));
+            list.Add(App("Microsoft.Print3D", "Print 3D", "3", 2, "Legacy 3D printing app."));
+            list.Add(App("Microsoft.NetworkSpeedTest", "Network Speed Test", "N", 3, "Legacy internet speed test app."));
+            list.Add(App("Microsoft.BingTranslator", "Microsoft Translator", "T", 4, "Preinstalled translation app on some Windows builds."));
+            list.Add(App("Microsoft.MicrosoftPowerBIForWindows", "Power BI", "P", 1, "Legacy Power BI dashboard app."));
+            list.Add(App("Microsoft.MicrosoftJournal", "Windows Journal", "J", 5, "Legacy note-taking app for pen input."));
+            list.Add(App("Microsoft.Wallet", "Microsoft Pay", "W", 0, "Legacy wallet and payments app."));
             return list;
         }
     }

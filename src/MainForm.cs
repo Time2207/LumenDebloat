@@ -18,6 +18,9 @@ namespace Lumen
         private readonly BackupManager _backupManager;
 
         private string _preset = "balanced";
+        private string _accent = "mint";
+        private string _loadedVersion = "";
+        private bool _whatsNewChecked;
         private readonly HashSet<string> _selectedTweaks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _selectedApps = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _cleanupSelection = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -52,6 +55,7 @@ namespace Lumen
             _backupManager = new BackupManager(AppPaths.BackupsDir);
 
             LoadSettings();
+            Ui.SetAccent(_accent);
             ReloadBackups();
             InitializeWindow();
             BuildUi();
@@ -138,7 +142,7 @@ namespace Lumen
 
         public void ApplyPreset(string key)
         {
-            if (key != "clean" && key != "balanced" && key != "deep") return;
+            if (key != "clean" && key != "balanced" && key != "deep" && key != "gaming") return;
             _preset = key;
             _selectedTweaks.Clear();
             foreach (string id in Catalog.PresetTweakIds(key, _os.Build)) _selectedTweaks.Add(id);
@@ -149,7 +153,7 @@ namespace Lumen
 
         private void DetectPreset()
         {
-            string[] keys = new string[] { "clean", "balanced", "deep" };
+            string[] keys = new string[] { "clean", "balanced", "deep", "gaming" };
             foreach (string key in keys)
             {
                 HashSet<string> ids = new HashSet<string>(Catalog.PresetTweakIds(key, _os.Build), StringComparer.OrdinalIgnoreCase);
@@ -295,6 +299,8 @@ namespace Lumen
             _cleanupSelection.Clear();
             foreach (CleanupTarget t in CleanupService.Targets) if (t.DefaultSelected) _cleanupSelection.Add(t.Id);
             _preset = "balanced";
+            _accent = "mint";
+            _loadedVersion = "";
             _selectedTweaks.Clear();
             _selectedApps.Clear();
 
@@ -308,6 +314,10 @@ namespace Lumen
                     if (root != null && root.Name.LocalName == "Settings")
                     {
                         loaded = true;
+                        string accentAttr = (string)root.Attribute("accent");
+                        if (!string.IsNullOrEmpty(accentAttr)) _accent = Ui.NormalizeAccent(accentAttr);
+                        string verAttr = (string)root.Attribute("version");
+                        if (!string.IsNullOrEmpty(verAttr)) _loadedVersion = verAttr.Trim();
                         string pr = (string)root.Attribute("preset");
                         if (!string.IsNullOrEmpty(pr)) _preset = pr.Trim().ToLowerInvariant();
                         XElement tw = root.Element("Tweaks");
@@ -349,6 +359,8 @@ namespace Lumen
             {
                 loaded = false;
                 _preset = "balanced";
+                _accent = "mint";
+                _loadedVersion = "";
                 _selectedTweaks.Clear();
                 _selectedApps.Clear();
                 _cleanupSelection.Clear();
@@ -360,7 +372,7 @@ namespace Lumen
                 _preset = "balanced";
                 foreach (string id in Catalog.PresetTweakIds("balanced", _os.Build)) _selectedTweaks.Add(id);
             }
-            else if (_preset == "clean" || _preset == "balanced" || _preset == "deep")
+            else if (_preset == "clean" || _preset == "balanced" || _preset == "deep" || _preset == "gaming")
             {
                 _selectedTweaks.Clear();
                 foreach (string id in Catalog.PresetTweakIds(_preset, _os.Build)) _selectedTweaks.Add(id);
@@ -386,6 +398,7 @@ namespace Lumen
                 AppPaths.Ensure();
                 XElement root = new XElement("Settings",
                     new XAttribute("preset", _preset),
+                    new XAttribute("accent", _accent),
                     new XAttribute("version", AppPaths.Version));
                 XElement tw = new XElement("Tweaks");
                 foreach (TweakDef t in Catalog.Tweaks) if (_selectedTweaks.Contains(t.Id)) tw.Add(new XElement("Id", new XAttribute("id", t.Id)));
@@ -479,6 +492,7 @@ namespace Lumen
             SystemPage system = new SystemPage(this);
             TweakPage privacy = new TweakPage(this, "privacy");
             TweakPage performance = new TweakPage(this, "performance");
+            TweakPage gaming = new TweakPage(this, "gaming");
             AppsPage apps = new AppsPage(this);
             CleanupPage cleanup = new CleanupPage(this);
             ToolsPage tools = new ToolsPage(this);
@@ -488,6 +502,7 @@ namespace Lumen
             _pages["system"] = system;
             _pages["privacy"] = privacy;
             _pages["performance"] = performance;
+            _pages["gaming"] = gaming;
             _pages["apps"] = apps;
             _pages["cleanup"] = cleanup;
             _pages["tools"] = tools;
@@ -590,15 +605,28 @@ namespace Lumen
             base.OnShown(e);
             LayoutChildren();
             RefreshApps();
+            if (!_whatsNewChecked)
+            {
+                _whatsNewChecked = true;
+                if (_loadedVersion != AppPaths.Version)
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        if (IsDisposed) return;
+                        ShowWhatsNew();
+                        SaveSettings();
+                    });
+                }
+            }
         }
 
         // ---------- navigation ----------
 
-        private static readonly string[] PageOrder = new string[] { "overview", "system", "privacy", "performance", "apps", "cleanup", "tools", "restore" };
+        private static readonly string[] PageOrder = new string[] { "overview", "system", "privacy", "performance", "gaming", "apps", "cleanup", "tools", "restore" };
 
         private static bool IsPageKey(string key)
         {
-            return key == "overview" || key == "system" || key == "privacy" || key == "performance" || key == "apps" || key == "cleanup" || key == "tools" || key == "restore";
+            return key == "overview" || key == "system" || key == "privacy" || key == "performance" || key == "gaming" || key == "apps" || key == "cleanup" || key == "tools" || key == "restore";
         }
 
         private static string NavLabel(string key)
@@ -606,6 +634,7 @@ namespace Lumen
             if (key == "system") return "Status";
             if (key == "privacy") return "Privacy";
             if (key == "performance") return "Performance";
+            if (key == "gaming") return "Gaming";
             if (key == "apps") return "Apps";
             if (key == "cleanup") return "Cleanup";
             if (key == "tools") return "Tools";
@@ -629,9 +658,9 @@ namespace Lumen
             {
                 Keys k = keyData & Keys.KeyCode;
                 int idx = -1;
-                if (k >= Keys.D1 && k <= Keys.D8) idx = k - Keys.D1;
-                else if (k >= Keys.NumPad1 && k <= Keys.NumPad8) idx = k - Keys.NumPad1;
-                if (idx >= 0)
+                if (k >= Keys.D1 && k <= Keys.D9) idx = k - Keys.D1;
+                else if (k >= Keys.NumPad1 && k <= Keys.NumPad9) idx = k - Keys.NumPad1;
+                if (idx >= 0 && idx < PageOrder.Length)
                 {
                     Navigate(PageOrder[idx]);
                     return true;
@@ -674,6 +703,8 @@ namespace Lumen
             st.PrivacyTotal = TweaksApplicableInGroup("privacy");
             st.PerformanceSelected = TweaksSelectedInGroup("performance");
             st.PerformanceTotal = TweaksApplicableInGroup("performance");
+            st.GamingSelected = TweaksSelectedInGroup("gaming");
+            st.GamingTotal = TweaksApplicableInGroup("gaming");
             st.SelectedTweaks = _selectedTweaks.Count;
             st.SelectedApps = _selectedApps.Count;
             st.HasPendingBackup = HasPendingBackup();
@@ -771,10 +802,19 @@ namespace Lumen
 
         public void RequestUndo()
         {
+            RequestUndo(null);
+        }
+
+        public void RequestUndo(BackupSession target)
+        {
             BackupSession pending = null;
-            foreach (BackupSession s in _backups)
+            if (target != null && !target.Reverted && target.RestorableCount > 0) pending = target;
+            else
             {
-                if (!s.Reverted && s.RestorableCount > 0) { pending = s; break; }
+                foreach (BackupSession s in _backups)
+                {
+                    if (!s.Reverted && s.RestorableCount > 0) { pending = s; break; }
+                }
             }
             if (pending == null)
             {
@@ -794,7 +834,8 @@ namespace Lumen
             {
                 message += "\n\n" + PageDraw.Plural(pending.RemovedApps.Count, "app", "apps") + " removed by this plan will not be reinstalled automatically. You can reinstall them from the Microsoft Store.";
             }
-            if (!MessageDialog.Confirm(this, "Undo last apply?", message, DialogTone.Warn, "Undo changes", "Cancel")) return;
+            string confirmTitle = target == null ? "Undo last apply?" : "Restore this backup?";
+            if (!MessageDialog.Confirm(this, confirmTitle, message, DialogTone.Warn, "Undo changes", "Cancel")) return;
 
             RestoreResult rr = null;
             Exception failure = null;
@@ -890,6 +931,199 @@ namespace Lumen
             {
                 MessageDialog.Tell(this, "Could not open folder", ex.Message, DialogTone.Danger);
             }
+        }
+
+        // ---------- v1.1: accent, profiles, backup details, what's new ----------
+
+        private static string AccentNameFor(string key)
+        {
+            for (int i = 0; i < Ui.AccentKeys.Length; i++)
+            {
+                if (Ui.AccentKeys[i] == key) return Ui.AccentNames[i];
+            }
+            return "Mint";
+        }
+
+        public string AccentKey { get { return _accent; } }
+
+        public void SetAccent(string key)
+        {
+            string norm = Ui.NormalizeAccent(key);
+            if (norm == _accent) return;
+            _accent = norm;
+            Ui.SetAccent(norm);
+            SaveSettings();
+            RefreshAll();
+            if (_titleBar != null) _titleBar.Invalidate();
+            if (_sidebar != null) _sidebar.Invalidate();
+            string name = AccentNameFor(norm);
+            ShowToast("Accent set to " + name, "sparkle", Ui.Accent);
+            ActivityLog.Write("INFO", "Accent color set to " + name + ".");
+        }
+
+        public void ShowWhatsNew()
+        {
+            if (IsDisposed) return;
+            using (WhatsNewDialog dlg = new WhatsNewDialog())
+            {
+                dlg.ShowDialog(this);
+            }
+        }
+
+        public void ExportProfile()
+        {
+            if (IsDisposed) return;
+            try
+            {
+                using (SaveFileDialog sfd = new SaveFileDialog())
+                {
+                    sfd.Title = "Export Lumen profile";
+                    sfd.Filter = "Lumen profile (*.xml)|*.xml";
+                    sfd.DefaultExt = "xml";
+                    sfd.AddExtension = true;
+                    sfd.FileName = "lumen-profile-" + _preset + ".xml";
+                    if (sfd.ShowDialog(this) != DialogResult.OK) return;
+                    string xml = ProfileService.Export(_preset, SelectedTweakIdsInOrder(), SelectedAppIdsInOrder(), SelectedCleanupIdsInOrder());
+                    File.WriteAllText(sfd.FileName, xml, new System.Text.UTF8Encoding(false));
+                    ActivityLog.Write("TOOLS", "Exported profile: " + sfd.FileName);
+                    ShowToast("Profile exported", "arrow", Ui.Green);
+                    MessageDialog.Tell(this, "Profile exported",
+                        "Saved " + Path.GetFileName(sfd.FileName) + ".\n\nIt holds your preset, " + PageDraw.Plural(_selectedTweaks.Count, "tweak", "tweaks") + ", " + PageDraw.Plural(_selectedApps.Count, "app", "apps") + " and cleanup choices — no personal data or machine-specific secrets.",
+                        DialogTone.Success);
+                }
+            }
+            catch (Exception ex)
+            {
+                ActivityLog.Write("ERROR", "Profile export failed: " + ex.Message);
+                MessageDialog.Tell(this, "Could not export profile", ex.Message, DialogTone.Danger);
+            }
+        }
+
+        public void ImportProfile()
+        {
+            if (IsDisposed) return;
+            string xml = null;
+            string fileName = "";
+            using (OpenFileDialog ofd = new OpenFileDialog())
+            {
+                ofd.Title = "Import Lumen profile";
+                ofd.Filter = "Lumen profile (*.xml)|*.xml|All files (*.*)|*.*";
+                ofd.CheckFileExists = true;
+                if (ofd.ShowDialog(this) != DialogResult.OK) return;
+                fileName = ofd.FileName;
+                try { xml = File.ReadAllText(fileName); }
+                catch (Exception ex)
+                {
+                    MessageDialog.Tell(this, "Could not read profile", ex.Message, DialogTone.Danger);
+                    return;
+                }
+            }
+            ProfileData data;
+            try
+            {
+                data = ProfileService.Import(xml);
+            }
+            catch (Exception ex)
+            {
+                MessageDialog.Tell(this, "Could not import profile", "This file is not a valid Lumen profile.\n\n" + ex.Message, DialogTone.Danger);
+                return;
+            }
+            ApplyProfileData(data);
+            ActivityLog.Write("TOOLS", "Imported profile: " + fileName);
+            ShowToast("Profile imported  ·  " + PageDraw.Plural(_selectedTweaks.Count, "tweak", "tweaks"), "check", Ui.Green);
+            MessageDialog.Tell(this, "Profile imported",
+                "Loaded " + PageDraw.Plural(_selectedTweaks.Count, "tweak", "tweaks") + ", " + PageDraw.Plural(_selectedApps.Count, "app", "apps") + " and " + PageDraw.Plural(_cleanupSelection.Count, "cleanup location", "cleanup locations") + ".\n\nNothing has been applied to Windows yet — review the selection, then apply when ready.",
+                DialogTone.Success);
+        }
+
+        private void ApplyProfileData(ProfileData data)
+        {
+            if (data == null) return;
+            _selectedTweaks.Clear();
+            if (data.Preset == "clean" || data.Preset == "balanced" || data.Preset == "deep" || data.Preset == "gaming")
+            {
+                _preset = data.Preset;
+                foreach (string id in Catalog.PresetTweakIds(data.Preset, _os.Build)) _selectedTweaks.Add(id);
+            }
+            else
+            {
+                foreach (string id in data.Tweaks)
+                {
+                    TweakDef t = Catalog.FindTweak(id);
+                    if (t != null && t.IsApplicable(_os.Build)) _selectedTweaks.Add(t.Id);
+                }
+                _preset = "custom";
+                DetectPreset();
+            }
+            _selectedApps.Clear();
+            foreach (string id in data.Apps)
+            {
+                AppDef a = Catalog.FindApp(id);
+                if (a != null) _selectedApps.Add(a.Id);
+            }
+            _cleanupSelection.Clear();
+            foreach (string id in data.Cleanup)
+            {
+                if (CleanupService.FindTarget(id) != null) _cleanupSelection.Add(id);
+            }
+            SaveSettings();
+            RefreshAll();
+            RefreshApps();
+        }
+
+        public void RequestDeleteBackup(BackupSession session)
+        {
+            if (session == null || IsDisposed) return;
+            string when = session.Created.ToString("MMM d, yyyy") + " at " + session.Created.ToString("HH:mm");
+            if (!MessageDialog.Confirm(this, "Delete this backup?",
+                "Delete the backup from " + when + "?\n\nThis only removes the local backup file. Settings already changed on this PC stay as they are, and this backup can no longer be used to undo them.",
+                DialogTone.Danger, "Delete backup", "Cancel")) return;
+            bool ok = false;
+            try { ok = _backupManager.Delete(session); }
+            catch { ok = false; }
+            if (ok)
+            {
+                ActivityLog.Write("INFO", "Deleted backup from " + when + ".");
+                ReloadBackups();
+                RefreshAll();
+                ShowToast("Backup deleted", "trash", Ui.Rose);
+            }
+            else
+            {
+                MessageDialog.Tell(this, "Could not delete the backup", "The backup file could not be removed. It may be open or read-only.", DialogTone.Danger);
+            }
+        }
+
+        public void ShowBackupDetails(BackupSession session)
+        {
+            if (session == null || IsDisposed) return;
+            BackupAction action = BackupAction.None;
+            using (BackupDetailsDialog dlg = new BackupDetailsDialog(session))
+            {
+                dlg.ShowDialog(this);
+                action = dlg.Action;
+            }
+            if (IsDisposed) return;
+            if (action == BackupAction.Restore) RequestUndo(session);
+            else if (action == BackupAction.Delete) RequestDeleteBackup(session);
+        }
+
+        public void ResetSelection()
+        {
+            if (IsDisposed) return;
+            bool ok = MessageDialog.Confirm(this, "Reset selection?",
+                "This puts the selection back to the Balanced preset, clears the app removal queue and restores the default cleanup locations.\n\nWindows settings that were already applied are not changed.",
+                DialogTone.Warn, "Reset selection", "Cancel");
+            if (!ok) return;
+            _preset = "balanced";
+            _selectedTweaks.Clear();
+            foreach (string id in Catalog.PresetTweakIds("balanced", _os.Build)) _selectedTweaks.Add(id);
+            _selectedApps.Clear();
+            _cleanupSelection.Clear();
+            foreach (CleanupTarget t in CleanupService.Targets) if (t.DefaultSelected) _cleanupSelection.Add(t.Id);
+            SaveSettings();
+            RefreshAll();
+            ShowToast("Selection reset to Balanced", "refresh", Ui.Accent);
         }
 
         // ---------- apps scanning ----------
@@ -1170,17 +1404,77 @@ namespace Lumen
                 return;
             }
 
+            if (id == "battery-report")
+            {
+                string path = Path.Combine(AppPaths.ReportsDir, "battery-report-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".html");
+                Exception err = null;
+                string failure = null;
+                using (BusyDialog busy = new BusyDialog("Creating battery report", "Asking Windows for a 14-day battery and power report…"))
+                {
+                    busy.Work = delegate
+                    {
+                        try
+                        {
+                            Directory.CreateDirectory(AppPaths.ReportsDir);
+                            string output;
+                            int code = NativeTools.Run("powercfg.exe", "/batteryreport /output \"" + path + "\" /duration 14", 30000, out output);
+                            if (code != 0 || !File.Exists(path)) failure = "powercfg did not produce a report (exit code " + code + ").";
+                        }
+                        catch (Exception ex)
+                        {
+                            err = ex;
+                        }
+                    };
+                    busy.ShowDialog(this);
+                    err = busy.Error ?? err;
+                }
+                if (IsDisposed) return;
+                if (err != null || failure != null)
+                {
+                    string msg = err != null ? err.Message : failure;
+                    ActivityLog.Write("ERROR", "Battery report failed: " + msg);
+                    MessageDialog.Tell(this, "Battery report not available",
+                        "Windows could not create a battery report on this PC. This usually means it is a desktop without a battery, or the battery is not reported to Windows.\n\n" + msg, DialogTone.Warn);
+                    return;
+                }
+                ActivityLog.Write("TOOLS", "Saved battery report: " + path);
+                ShowToast("Battery report saved", "battery", Ui.Green);
+                try
+                {
+                    ProcessStartInfo psi = new ProcessStartInfo(path);
+                    psi.UseShellExecute = true;
+                    Process.Start(psi);
+                }
+                catch
+                {
+                    MessageDialog.Tell(this, "Battery report saved", "Saved to:\n" + path, DialogTone.Success);
+                }
+                return;
+            }
+
+            if (id == "export-profile") { ExportProfile(); return; }
+            if (id == "import-profile") { ImportProfile(); return; }
+            if (id == "whats-new") { ShowWhatsNew(); return; }
+            if (id == "reset-selection") { ResetSelection(); return; }
+
             string file = null, args = "", label = null;
             if (id == "startup-apps") { file = "explorer.exe"; args = "ms-settings:startupapps"; label = "Startup apps"; }
+            else if (id == "startup-folder") { file = "explorer.exe"; args = "shell:startup"; label = "Startup folder"; }
             else if (id == "temp-folder") { file = "explorer.exe"; args = "\"" + (Environment.GetEnvironmentVariable("TEMP") ?? Path.GetTempPath()) + "\""; label = "Temp folder"; }
             else if (id == "services") { file = "services.msc"; label = "Services"; }
             else if (id == "task-scheduler") { file = "taskschd.msc"; label = "Task Scheduler"; }
             else if (id == "system-restore") { file = "rstrui.exe"; label = "System Restore"; }
             else if (id == "windows-update") { file = "explorer.exe"; args = "ms-settings:windowsupdate"; label = "Windows Update"; }
+            else if (id == "programs-features") { file = "appwiz.cpl"; label = "Programs & features"; }
+            else if (id == "store") { file = "explorer.exe"; args = "ms-windows-store:"; label = "Microsoft Store"; }
             else if (id == "task-manager") { file = "taskmgr.exe"; label = "Task Manager"; }
             else if (id == "device-manager") { file = "devmgmt.msc"; label = "Device Manager"; }
             else if (id == "power-options") { file = "powercfg.cpl"; label = "Power options"; }
             else if (id == "disk-management") { file = "diskmgmt.msc"; label = "Disk Management"; }
+            else if (id == "resmon") { file = "resmon.exe"; label = "Resource Monitor"; }
+            else if (id == "msinfo") { file = "msinfo32.exe"; label = "System Information"; }
+            else if (id == "event-viewer") { file = "eventvwr.msc"; label = "Event Viewer"; }
+            else if (id == "data-folder") { file = "explorer.exe"; args = "\"" + AppPaths.DataDir + "\""; label = "Lumen data folder"; }
             if (file == null) return;
 
             try

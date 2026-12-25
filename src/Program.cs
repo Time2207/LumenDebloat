@@ -9,8 +9,8 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("A clean, reversible debloat and tuning tool for Windows 10 and Windows 11.")]
 [assembly: AssemblyCompany("Lumen")]
 [assembly: AssemblyCopyright("Copyright © 2026 Lumen")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 [assembly: ComVisible(false)]
 
 namespace Lumen
