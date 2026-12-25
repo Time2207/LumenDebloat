@@ -1,7 +1,7 @@
 # Lumen Debloat
 
-[![ci](https://github.com/deadloxt1337/LumenDebloat/actions/workflows/ci.yml/badge.svg)](https://github.com/deadloxt1337/LumenDebloat/actions/workflows/ci.yml)
-[![license](https://img.shields.io/github/license/deadloxt1337/LumenDebloat)](LICENSE)
+[![ci](https://github.com/Time2207/LumenDebloat/actions/workflows/ci.yml/badge.svg)](https://github.com/Time2207/LumenDebloat/actions/workflows/ci.yml)
+[![license](https://img.shields.io/github/license/Time2207/LumenDebloat)](LICENSE)
 
 A clean, reversible debloat and tuning tool for Windows 10 and Windows 11, with a custom dark interface and a local backup before every change.
 
